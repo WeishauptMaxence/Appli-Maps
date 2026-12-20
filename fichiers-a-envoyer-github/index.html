@@ -1,0 +1,1344 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carte Google, cadastre, itinéraire et vérification des chemins</title>
+<link href="https://fonts.googleapis.com/css2?family=REM:wght@300&display=swap" rel="stylesheet">
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { font-family: 'REM', sans-serif; font-weight: 300; color: #FFFFFF; background: #131925; }
+  #map { position: absolute; inset: 0; }
+  .box { background: #131925; border: 1px solid #977A4D; border-radius: 8px; padding: 12px; }
+  #panel { position: absolute; top: 12px; right: 12px; z-index: 5; width: 230px; max-height: calc(100vh - 24px); overflow-y: auto; box-sizing: border-box; }
+  #panel h1 { font-size: 15px; font-weight: 300; margin: 0 0 8px; color: #CEB996; }
+  #dist { font-size: 20px; margin: 4px 0 10px; }
+  #panel button, #nav button, #fiche button, #keybox button, #poiModal button, #menubtn {
+    display: block; width: 100%; margin-bottom: 6px; padding: 7px;
+    background: #977A4D; color: #FFFFFF; border: 0; border-radius: 5px;
+    font-family: inherit; font-weight: 300; font-size: 13px; cursor: pointer;
+  }
+  button.sec { background: transparent; border: 1px solid #CEB996; color: #CEB996; }
+  #panel button:hover, #nav button:hover, #fiche button:hover, #keybox button:hover, #poiModal button:hover { filter: brightness(1.15); }
+  label.chk { display: flex; gap: 8px; align-items: center; font-size: 13px; margin-bottom: 8px; cursor: pointer; }
+  #hint { font-size: 12px; color: #CEB996; margin-top: 6px; line-height: 1.4; }
+  hr { border: 0; border-top: 1px solid #977A4D; margin: 10px 0; }
+  #fiche {
+    position: absolute; left: 12px; bottom: 100px; z-index: 5; width: 330px; max-width: calc(100vw - 280px);
+    max-height: 70vh; overflow-y: auto; display: none; font-size: 13px; line-height: 1.45;
+  }
+  #fiche h2 { font-size: 15px; font-weight: 300; color: #CEB996; margin: 0 0 8px; }
+  #fiche h3 { font-size: 13px; font-weight: 300; color: #CEB996; margin: 10px 0 3px; }
+  #fiche .verdict { padding: 8px; border-radius: 6px; margin-bottom: 8px; background: #977A4D; }
+  #fiche .small { font-size: 11px; color: #CEB996; margin-top: 10px; }
+  #fiche a { color: #CEB996; }
+  #fiche table { border-collapse: collapse; width: 100%; }
+  #fiche td { padding: 1px 4px 1px 0; vertical-align: top; }
+  #fiche td:first-child { color: #CEB996; white-space: nowrap; }
+  #keybox { position: absolute; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center; background: #131925; }
+  #keybox .card { width: 380px; max-width: 90vw; border: 1px solid #977A4D; border-radius: 8px; padding: 20px; }
+  #keybox h2 { font-size: 17px; font-weight: 300; color: #CEB996; margin: 0 0 10px; }
+  #keybox p { font-size: 13px; line-height: 1.5; margin: 0 0 12px; }
+  #keybox input[type=text] {
+    width: 100%; box-sizing: border-box; padding: 8px; margin-bottom: 10px; border-radius: 5px;
+    border: 1px solid #CEB996; background: #FFFFFF; color: #131925; font-family: inherit; font-weight: 300;
+  }
+  #err { color: #CEB996; font-size: 12px; margin-top: 8px; }
+
+  /* Navigation en temps réel */
+  #nav { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: none; border-radius: 12px 12px 0 0; border-bottom: 0; padding: 10px 12px 12px; }
+  #nav .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-bottom: 8px; }
+  #nav .st b { display: block; font-size: 17px; font-weight: 300; }
+  #nav .st span { font-size: 11px; color: #CEB996; }
+  #nav .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  #nav .row button { width: auto; flex: 1 1 110px; margin: 0; }
+  #offroute { display: none; background: #B3261E; color: #FFFFFF; border-radius: 6px; padding: 8px; margin-bottom: 8px; font-size: 14px; }
+  #navmsg { font-size: 12px; color: #CEB996; margin-bottom: 6px; }
+  #menubtn { display: none; position: absolute; top: 56px; right: 12px; z-index: 6; width: auto; padding: 8px 12px; margin: 0; }
+  #poiModal, #lightbox { position: absolute; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; background: rgba(19, 25, 37, 0.88); }
+  #poiModal .card { width: 340px; max-width: 92vw; max-height: 90vh; overflow-y: auto; font-size: 13px; }
+  #poiModal h2 { font-size: 16px; font-weight: 300; color: #CEB996; margin: 0 0 6px; }
+  #poiModal textarea {
+    width: 100%; box-sizing: border-box; min-height: 70px; padding: 8px; margin: 8px 0; border-radius: 5px;
+    border: 1px solid #CEB996; background: #FFFFFF; color: #131925; font-family: inherit; font-weight: 300;
+  }
+  #poiPrev img { width: 64px; height: 64px; object-fit: cover; border-radius: 4px; margin: 6px 6px 0 0; }
+  #lightbox img { max-width: 95vw; max-height: 90vh; }
+  @media (max-width: 700px) {
+    #menubtn { display: block; }
+    #panel { top: 100px; max-height: calc(100vh - 112px); }
+    #panel.hidden { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="panel" class="box">
+  <h1>Mode</h1>
+  <label class="chk"><input type="radio" name="mode" value="trace" checked> Tracer l'itinéraire</label>
+  <label class="chk"><input type="radio" name="mode" value="check"> Vérifier un chemin</label>
+  <label class="chk"><input type="radio" name="mode" value="sv"> Ouvrir Street View (clic sur la carte)</label>
+  <hr>
+  <label class="chk"><input type="checkbox" id="cad"> Parcelles cadastrales</label>
+  <label class="chk"><input type="checkbox" id="sv"> Street View disponible (lignes bleues)</label>
+  <label class="chk"><input type="checkbox" id="follow" checked> Suivre les chemins pour les prochains points</label>
+  <div id="dist">0,00 km</div>
+  <button id="undo" class="sec">Annuler le dernier point</button>
+  <button id="clear" class="sec">Tout effacer</button>
+  <button id="gpx">Exporter en GPX</button>
+  <button id="kml">Exporter en KML</button>
+  <hr>
+  <button id="save">Enregistrer l'itinéraire</button>
+  <select id="saved" style="width:100%;margin-bottom:6px;padding:6px;border-radius:5px;font-family:inherit;font-weight:300"></select>
+  <button id="open" class="sec">Ouvrir</button>
+  <button id="del" class="sec">Supprimer</button>
+  <hr>
+  <button id="exportall" class="sec">Exporter vers un autre appareil</button>
+  <button id="importall" class="sec">Importer depuis un autre appareil</button>
+  <input id="importfile" type="file" accept=".json,application/json" style="display:none">
+  <hr>
+  <button id="navstart">Démarrer la navigation</button>
+  <label class="chk"><input type="checkbox" id="rotate" checked> Carte orientée selon mon cap</label>
+  <label class="chk"><input type="checkbox" id="awake" checked> Garder l'écran allumé pendant la navigation</label>
+  <button id="panelmark" class="sec">Marquer un point (+ photos)</button>
+  <button id="gpxbtn" class="sec">Importer une trace GPX</button>
+  <button id="gpxclear" class="sec">Effacer la trace importée</button>
+  <input id="gpxfile" type="file" accept=".gpx,application/gpx+xml,text/xml,application/xml" style="display:none">
+  <button id="changekey" class="sec">Clé API / ID de carte</button>
+  <div id="hint">Tracer : cliquez pour ajouter des points, clic droit sur un point pour le supprimer. Vérifier : cliquez sur un chemin pour voir les indices de chaque source. Street View : glissez le bonhomme jaune.</div>
+</div>
+
+<div id="fiche" class="box"></div>
+
+<button id="menubtn" class="sec" style="background:#131925">☰ Menu</button>
+
+<div id="nav" class="box">
+  <div id="offroute"></div>
+  <div id="navmsg"></div>
+  <div class="grid">
+    <div class="st"><b id="n-rest">–</b><span>Restant</span></div>
+    <div class="st"><b id="n-done">0,00 km</b><span>Parcouru</span></div>
+    <div class="st"><b id="n-speed">–</b><span>Vitesse</span></div>
+    <div class="st"><b id="n-eta">–</b><span>Arrivée estimée</span></div>
+    <div class="st"><b id="n-alt">–</b><span>Altitude</span></div>
+    <div class="st"><b id="n-asc">0 m</b><span>Dénivelé +</span></div>
+    <div class="st"><b id="n-time">0 min</b><span>Durée</span></div>
+  </div>
+  <div class="row">
+    <button id="navmark">Marquer un point</button>
+    <button id="recenter" class="sec" style="display:none">Recentrer</button>
+    <button id="navexport" class="sec">Exporter la trace</button>
+    <button id="navstop" class="sec">Arrêter</button>
+  </div>
+</div>
+
+<div id="poiModal">
+  <div class="card box">
+    <h2>Marquer un point</h2>
+    <div id="poiWhere" style="color:#CEB996"></div>
+    <textarea id="poiNote" placeholder="Note (barrière, point de vue, chemin fermé…)"></textarea>
+    <input id="poiFiles" type="file" accept="image/*" multiple>
+    <div id="poiPrev"></div>
+    <div style="display:flex;gap:6px;margin-top:10px">
+      <button id="poiSave" style="margin:0">Enregistrer</button>
+      <button id="poiCancel" class="sec" style="margin:0">Annuler</button>
+    </div>
+  </div>
+</div>
+
+<div id="lightbox"><img id="lightboxImg" alt=""></div>
+
+<div id="keybox">
+  <div class="card">
+    <h2>Clé API Google Maps</h2>
+    <p>Collez votre clé API Google Maps (API « Maps JavaScript »). Elle reste enregistrée uniquement dans ce navigateur.</p>
+    <input id="keyinput" type="text" placeholder="AIza..." autocomplete="off">
+    <p style="margin-bottom:6px">ID de carte vectoriel (facultatif, pour faire pivoter la carte selon votre cap) :</p>
+    <input id="mapidinput" type="text" placeholder="ID de carte (facultatif)" autocomplete="off">
+    <button id="keysave">Enregistrer et afficher la carte</button>
+    <div id="err"></div>
+  </div>
+</div>
+
+<script>
+const KEY_STORE = 'gmaps_api_key';
+const AVOID_STORE = 'chemins_a_eviter';
+let apiKey = '';
+let MAP_ID = '';
+try { apiKey = localStorage.getItem(KEY_STORE) || ''; } catch (e) {}
+try { MAP_ID = localStorage.getItem('gmaps_map_id') || ''; } catch (e) {}
+
+function loadGoogle(key) {
+  window.gm_authFailure = () => {
+    try { localStorage.removeItem(KEY_STORE); } catch (e) {}
+    document.getElementById('keybox').style.display = 'flex';
+    document.getElementById('err').textContent =
+      'Clé refusée par Google. Vérifiez la clé, l\'API Maps JavaScript activée et la facturation.';
+  };
+  const s = document.createElement('script');
+  s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&callback=initMap&loading=async&v=weekly';
+  s.async = true;
+  document.head.appendChild(s);
+}
+if (apiKey) loadGoogle(apiKey);
+else document.getElementById('keybox').style.display = 'flex';
+
+document.getElementById('keysave').onclick = () => {
+  const k = document.getElementById('keyinput').value.trim();
+  if (!k) return;
+  const mid = document.getElementById('mapidinput').value.trim();
+  try { if (mid) localStorage.setItem('gmaps_map_id', mid); else localStorage.removeItem('gmaps_map_id'); } catch (e) {}
+  try { localStorage.setItem(KEY_STORE, k); } catch (e) {}
+  document.getElementById('keybox').style.display = 'none';
+  document.getElementById('err').textContent = '';
+  if (window.google && window.google.maps) location.reload();
+  else loadGoogle(k);
+};
+
+let map, line, cadLayer, checkMarker;
+const pts = [];
+const markers = [];
+let avoided = [];
+const avoidMarkers = [];
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const mode = () => document.querySelector('input[name=mode]:checked').value;
+
+function haversine(a, b) {
+  const R = 6371000, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+// distance (m) d'un point à un segment, projection locale
+function distToSegment(p, a, b) {
+  const k = Math.cos(p.lat * Math.PI / 180), m = 111320;
+  const px = 0, py = 0;
+  const ax = (a.lng - p.lng) * k * m, ay = (a.lat - p.lat) * m;
+  const bx = (b.lng - p.lng) * k * m, by = (b.lat - p.lat) * m;
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  let t = len2 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(ax + t * dx - px, ay + t * dy - py);
+}
+function distToLine(p, coords) {
+  let best = Infinity;
+  for (let i = 1; i < coords.length; i++) best = Math.min(best, distToSegment(p, coords[i - 1], coords[i]));
+  return best;
+}
+
+const segs = [];
+const modes = []; // modes[i] = true si le tronçon i suit les chemins, fixé au moment du tracé
+let routeWarned = false;
+const follow = () => document.getElementById('follow').checked;
+const toLL = q => ({
+  lat: typeof q.lat === 'function' ? q.lat() : q.lat,
+  lng: typeof q.lng === 'function' ? q.lng() : q.lng
+});
+
+function fullPath() {
+  if (!pts.length) return [];
+  const out = [pts[0]];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const s = segs[i] && segs[i].length ? segs[i] : [pts[i], pts[i + 1]];
+    for (let j = 1; j < s.length; j++) out.push(s[j]);
+  }
+  return out;
+}
+
+function refresh() {
+  const path = fullPath();
+  line.setPath(path);
+  let d = 0;
+  for (let i = 1; i < path.length; i++) d += haversine(path[i - 1], path[i]);
+  document.getElementById('dist').textContent = (d / 1000).toFixed(2).replace('.', ',') + ' km';
+}
+
+// Calcule le tronçon à pied entre pts[i] et pts[i+1] (API Routes)
+async function computeSeg(i) {
+  const a = pts[i], b = pts[i + 1];
+  if (!a || !b) return;
+  if (!modes[i]) { segs[i] = null; refresh(); return; }
+  try {
+    const { Route } = await google.maps.importLibrary('routes');
+    const { routes } = await Route.computeRoutes({
+      origin: a, destination: b, travelMode: 'WALKING', fields: ['path']
+    });
+    if (pts[i] !== a || pts[i + 1] !== b) return; // point déplacé ou supprimé entre-temps
+    segs[i] = routes && routes[0] && routes[0].path ? routes[0].path.map(toLL) : null;
+  } catch (e) {
+    if (pts[i] !== a || pts[i + 1] !== b) return;
+    segs[i] = null;
+    if (!routeWarned) {
+      routeWarned = true;
+      alert('Calcul d\'itinéraire impossible : vérifiez que l\'API Routes est activée et autorisée pour votre clé. Le tracé reste en lignes droites.');
+    }
+  }
+  refresh();
+}
+
+function addPoint(latLng, restore) {
+  const p = { lat: latLng.lat(), lng: latLng.lng() };
+  const m = new google.maps.Marker({
+    position: p, map, draggable: true,
+    icon: { path: google.maps.SymbolPath.CIRCLE, scale: 6, fillColor: '#131925', fillOpacity: 1, strokeColor: '#CEB996', strokeWeight: 2 }
+  });
+  pts.push(p);
+  markers.push(m);
+  if (pts.length > 1) {
+    if (restore) { segs.push(restore.seg || null); modes.push(!!restore.mode); }
+    else { segs.push(null); modes.push(follow()); computeSeg(pts.length - 2); }
+  }
+  m.addListener('drag', e => {
+    const i = markers.indexOf(m);
+    pts[i] = { lat: e.latLng.lat(), lng: e.latLng.lng() };
+    if (i > 0) segs[i - 1] = null;
+    if (i < pts.length - 1) segs[i] = null;
+    refresh();
+  });
+  m.addListener('dragend', () => {
+    const i = markers.indexOf(m);
+    if (i > 0) computeSeg(i - 1);
+    if (i < pts.length - 1) computeSeg(i);
+  });
+  m.addListener('rightclick', () => removePoint(m));
+  m.addListener('dblclick', () => removePoint(m));
+  refresh();
+}
+
+function clearRoute() {
+  markers.forEach(m => m.setMap(null));
+  markers.length = 0; pts.length = 0; segs.length = 0; modes.length = 0;
+  refresh();
+}
+
+// ---------- Itinéraires enregistrés (dans ce navigateur) ----------
+const ROUTES_STORE = 'itineraires_enregistres';
+function readRoutes() {
+  try { return JSON.parse(localStorage.getItem(ROUTES_STORE) || '[]'); } catch (e) { return []; }
+}
+function writeRoutes(r) {
+  try { localStorage.setItem(ROUTES_STORE, JSON.stringify(r)); return true; }
+  catch (e) { alert('Enregistrement impossible : stockage du navigateur plein ou bloqué.'); return false; }
+}
+function fillSaved(selectName) {
+  const sel = document.getElementById('saved');
+  sel.innerHTML = '';
+  readRoutes().forEach((r, i) => {
+    const o = document.createElement('option');
+    o.value = i; o.textContent = r.name;
+    if (r.name === selectName) o.selected = true;
+    sel.appendChild(o);
+  });
+}
+function saveRoute() {
+  if (pts.length < 2) return alert('Ajoutez au moins 2 points.');
+  const name = prompt('Nom de l\'itinéraire :');
+  if (!name || !name.trim()) return;
+  const rec = {
+    name: name.trim(), date: new Date().toISOString(),
+    pts: pts.map(p => ({ lat: p.lat, lng: p.lng })),
+    modes: modes.slice(),
+    segs: segs.map(s => s ? s.map(q => ({ lat: q.lat, lng: q.lng })) : null)
+  };
+  const routes = readRoutes();
+  const k = routes.findIndex(r => r.name === rec.name);
+  if (k >= 0) {
+    if (!confirm('Remplacer l\'itinéraire « ' + rec.name + ' » ?')) return;
+    routes[k] = rec;
+  } else routes.push(rec);
+  if (writeRoutes(routes)) fillSaved(rec.name);
+}
+function openRoute() {
+  const r = readRoutes()[document.getElementById('saved').value];
+  if (!r) return;
+  clearRoute();
+  r.pts.forEach((p, i) => addPoint(new google.maps.LatLng(p.lat, p.lng),
+    i > 0 ? { seg: r.segs[i - 1], mode: r.modes[i - 1] } : undefined));
+  for (let i = 0; i < modes.length; i++) if (modes[i] && !segs[i]) computeSeg(i);
+  const b = new google.maps.LatLngBounds();
+  r.pts.forEach(p => b.extend(p));
+  map.fitBounds(b);
+  refresh();
+}
+function deleteRoute() {
+  const i = +document.getElementById('saved').value;
+  const routes = readRoutes();
+  if (!routes[i]) return;
+  if (!confirm('Supprimer l\'itinéraire « ' + routes[i].name + ' » ?')) return;
+  routes.splice(i, 1);
+  if (writeRoutes(routes)) fillSaved();
+}
+
+// Supprime n'importe quel point et reconnecte ses voisins
+function removePoint(m) {
+  const i = markers.indexOf(m);
+  if (i < 0) return;
+  const n = pts.length;
+  m.setMap(null);
+  markers.splice(i, 1);
+  pts.splice(i, 1);
+  if (pts.length < 2) { segs.length = 0; modes.length = 0; }
+  else if (i === 0) { segs.splice(0, 1); modes.splice(0, 1); }
+  else if (i === n - 1) { segs.splice(i - 1, 1); modes.splice(i - 1, 1); }
+  else { segs.splice(i - 1, 2, null); modes.splice(i - 1, 2, modes[i - 1]); computeSeg(i - 1); }
+  refresh();
+}
+
+// ---------- Chemins à éviter (enregistrés dans le navigateur) ----------
+function saveAvoided() { try { localStorage.setItem(AVOID_STORE, JSON.stringify(avoided)); } catch (e) {} }
+function drawAvoid(p) {
+  const m = new google.maps.Marker({
+    position: p, map, title: 'Chemin à éviter (cliquer pour retirer)',
+    icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#D64545', fillOpacity: 0.9, strokeColor: '#FFFFFF', strokeWeight: 2 }
+  });
+  m.addListener('click', () => {
+    avoided = avoided.filter(a => !(a.lat === p.lat && a.lng === p.lng));
+    saveAvoided();
+    m.setMap(null);
+  });
+  avoidMarkers.push(m);
+}
+
+// ---------- Vérification multi-sources ----------
+async function getJson(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+async function srcOsm(p) {
+  const q = `[out:json][timeout:15];way(around:25,${p.lat},${p.lng})["highway"];out tags geom;`;
+  const j = await getJson('https://overpass-api.de/api/interpreter', {
+    method: 'POST', body: 'data=' + encodeURIComponent(q),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+  });
+  let best = null;
+  for (const w of j.elements || []) {
+    if (!w.geometry) continue;
+    const d = distToLine(p, w.geometry.map(g => ({ lat: g.lat, lng: g.lon })));
+    if (!best || d < best.d) best = { d, tags: w.tags || {}, id: w.id };
+  }
+  return best;
+}
+
+async function srcParcelle(p) {
+  const geom = encodeURIComponent(JSON.stringify({ type: 'Point', coordinates: [p.lng, p.lat] }));
+  const j = await getJson('https://apicarto.ign.fr/api/cadastre/parcelle?geom=' + geom);
+  return j.features || [];
+}
+
+async function srcBdTopo(p) {
+  const e = 0.0002;
+  const bbox = [p.lat - e, p.lng - e, p.lat + e, p.lng + e].join(',') + ',urn:ogc:def:crs:EPSG::4326';
+  const url = 'https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature' +
+    '&TYPENAMES=BDTOPO_V3:troncon_de_route&OUTPUTFORMAT=application/json&SRSNAME=EPSG:4326&COUNT=20&BBOX=' + bbox;
+  const j = await getJson(url);
+  let best = null;
+  for (const f of j.features || []) {
+    const g = f.geometry; if (!g) continue;
+    const lines = g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : [];
+    for (const l of lines) {
+      const c = l.map(([a, b]) => (a >= 41 && a <= 51.5 && b >= -6 && b <= 10) ? { lat: a, lng: b } : { lat: b, lng: a });
+      const d = distToLine(p, c);
+      if (!best || d < best.d) best = { d, props: f.properties || {} };
+    }
+  }
+  return best;
+}
+
+function rows(obj) {
+  return '<table>' + Object.entries(obj).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
+}
+
+async function verifier(latLng) {
+  const p = { lat: latLng.lat(), lng: latLng.lng() };
+  if (checkMarker) checkMarker.setMap(null);
+  checkMarker = new google.maps.Marker({
+    position: p, map,
+    icon: { path: google.maps.SymbolPath.CIRCLE, scale: 7, fillColor: '#FFFFFF', fillOpacity: 1, strokeColor: '#977A4D', strokeWeight: 3 }
+  });
+  const f = document.getElementById('fiche');
+  f.style.display = 'block';
+  f.innerHTML = '<h2>Vérification du chemin</h2>Analyse des sources en cours…';
+
+  const [osm, parc, topo] = await Promise.allSettled([srcOsm(p), srcParcelle(p), srcBdTopo(p)]);
+  let score = 0;
+  const notes = [];
+  let html = '';
+
+  // OpenStreetMap
+  html += '<h3>OpenStreetMap</h3>';
+  if (osm.status !== 'fulfilled') html += 'Source indisponible.';
+  else if (!osm.value) html += 'Aucun chemin trouvé à moins de 25 m. Cliquez plus précisément sur le chemin.';
+  else {
+    const t = osm.value.tags;
+    const keys = ['highway', 'name', 'access', 'foot', 'motor_vehicle', 'vehicle', 'bicycle', 'private', 'barrier', 'tracktype', 'surface', 'ownership'];
+    const shown = {}; keys.forEach(k => { if (t[k]) shown[k] = t[k]; });
+    html += rows(shown) + `<a href="https://www.openstreetmap.org/way/${osm.value.id}" target="_blank" rel="noopener">Voir sur OpenStreetMap</a>`;
+    const bad = ['private', 'no'];
+    const acc = [t.foot, t.access].filter(Boolean);
+    if (t.foot && bad.includes(t.foot)) { score += 2; notes.push('OSM : accès piéton interdit ou privé'); }
+    else if (t.access && bad.includes(t.access) && !t.foot) { score += 2; notes.push('OSM : accès privé ou interdit'); }
+    else if (acc.some(v => ['yes', 'permissive', 'designated'].includes(v))) { score -= 1; notes.push('OSM : accès ouvert ou toléré'); }
+  }
+
+  // Cadastre
+  html += '<h3>Cadastre</h3>';
+  if (parc.status !== 'fulfilled') html += 'Source indisponible.';
+  else if (parc.value.length) {
+    const pr = parc.value[0].properties || {};
+    html += `Le point est sur une parcelle (${esc(pr.section || '')} ${esc(pr.numero || '')}, ${esc(pr.nom_com || pr.code_insee || '')}).`;
+    score += 1; notes.push('Cadastre : le chemin est sur une parcelle');
+  } else {
+    html += 'Hors parcelle : domaine non cadastré, souvent voirie ou chemin public.';
+    score -= 1; notes.push('Cadastre : hors parcelle');
+  }
+
+  // IGN BD TOPO
+  html += '<h3>IGN BD TOPO</h3>';
+  if (topo.status !== 'fulfilled') html += 'Source indisponible depuis ce navigateur.';
+  else if (!topo.value) html += 'Aucun tronçon IGN trouvé ici.';
+  else {
+    const pr = topo.value.props;
+    const keep = {};
+    Object.entries(pr).forEach(([k, v]) => {
+      if (v !== null && v !== '' && /nature|acces|restric|etat|usage|importance|nom_|largeur|vocation|itineraire/i.test(k)) keep[k] = v;
+    });
+    html += Object.keys(keep).length ? rows(keep) : 'Tronçon trouvé, sans attribut utile.';
+    const restr = Object.entries(keep).some(([k, v]) => /acces/i.test(k) && /restreint|interdit|priv|impossible/i.test(String(v)));
+    if (restr) { score += 1; notes.push('IGN : accès restreint'); }
+  }
+
+  const sv = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lng}`;
+  const verdict = score >= 2 ? 'Probablement privé ou fermé' : score <= -1 ? 'Probablement ouvert' : 'À vérifier';
+  const head = `<div class="verdict"><strong>${verdict}</strong><br>${notes.length ? esc(notes.join(' ; ')) : 'Pas assez d\'indices.'}</div>`;
+  f.innerHTML = '<h2>Vérification du chemin</h2>' + head + html +
+    `<h3>Sur le terrain</h3><a href="${sv}" target="_blank" rel="noopener">Ouvrir Street View ici</a>` +
+    '<br><button id="avoidbtn" class="sec" style="margin-top:8px">Marquer ce chemin à éviter</button>' +
+    '<div class="small">Estimation basée sur des indices, pas une preuve. En cas de doute, demandez à la mairie.</div>';
+  document.getElementById('avoidbtn').onclick = () => {
+    avoided.push(p); saveAvoided(); drawAvoid(p);
+    document.getElementById('avoidbtn').textContent = 'Marqué à éviter';
+  };
+}
+
+// ---------- Ouvrir Street View en cliquant sur la carte ----------
+async function openStreetView(latLng) {
+  try {
+    const svc = new google.maps.StreetViewService();
+    const { data } = await svc.getPanorama({
+      location: latLng, radius: 100,
+      preference: google.maps.StreetViewPreference.NEAREST,
+      source: google.maps.StreetViewSource.OUTDOOR
+    });
+    const pano = map.getStreetView();
+    pano.setPano(data.location.pano);
+    pano.setPov({ heading: 0, pitch: 0 });
+    pano.setVisible(true);
+  } catch (e) {
+    const f = document.getElementById('fiche');
+    f.style.display = 'block';
+    f.innerHTML = '<h2>Street View</h2>Pas de Street View à moins de 100 m de ce point. Cliquez plus près d\'une ligne bleue.';
+  }
+}
+
+// ---------- Recherche (lieux, adresses, commerces) ----------
+let searchMarker;
+async function initSearch() {
+  try {
+    const { PlaceAutocompleteElement } = await google.maps.importLibrary('places');
+    const el = new PlaceAutocompleteElement({});
+    el.style.margin = '10px';
+    el.style.width = 'min(330px, calc(100vw - 90px))';
+    el.style.colorScheme = 'light';
+    map.controls[google.maps.ControlPosition.TOP_LEFT].push(el);
+    const onSelect = async e => {
+      const place = e.placePrediction ? e.placePrediction.toPlace() : e.place;
+      await place.fetchFields({ fields: ['location', 'viewport', 'displayName'] });
+      if (place.viewport) map.fitBounds(place.viewport);
+      else { map.setCenter(place.location); map.setZoom(17); }
+      if (searchMarker) searchMarker.setMap(null);
+      searchMarker = new google.maps.Marker({ position: place.location, map, title: place.displayName || '' });
+    };
+    el.addEventListener('gmp-select', onSelect);
+    el.addEventListener('gmp-placeselect', onSelect);
+  } catch (e) {
+    console.warn('Recherche indisponible : vérifiez que Places API (New) est activée.', e);
+  }
+}
+
+// ---------- Recherche par coordonnées GPS ----------
+function parseCoords(str) {
+  const s = str.trim();
+  let parts;
+  if (s.includes(';')) parts = s.split(';').map(x => x.replace(',', '.'));
+  else if (s.includes('.')) parts = s.split(/[,\s]+/);
+  else if (/\s/.test(s)) parts = s.split(/\s+/).map(x => x.replace(',', '.'));
+  else parts = s.split(',');
+  parts = parts.map(x => x.trim()).filter(Boolean);
+  if (parts.length !== 2) return null;
+  const lat = parseFloat(parts[0]), lng = parseFloat(parts[1]);
+  if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng };
+}
+
+function initGps() {
+  const box = document.createElement('div');
+  box.style.cssText = 'margin:0 10px 10px;display:flex;gap:6px;width:min(330px, calc(100vw - 90px));';
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.placeholder = 'Coordonnées GPS (ex. 48.8584, 2.2945)';
+  inp.style.cssText = 'flex:1;min-width:0;padding:9px;border-radius:6px;border:1px solid #977A4D;background:#FFFFFF;color:#131925;font-family:inherit;font-weight:300;font-size:13px;';
+  const btn = document.createElement('button');
+  btn.textContent = 'Aller';
+  btn.style.cssText = 'display:block;width:auto;margin:0;padding:0 14px;background:#977A4D;color:#FFFFFF;border:0;border-radius:6px;font-family:inherit;font-weight:300;font-size:13px;cursor:pointer;';
+  const go = () => {
+    const c = parseCoords(inp.value);
+    if (!c) return alert('Coordonnées invalides. Exemple : 48.8584, 2.2945');
+    map.setCenter(c); map.setZoom(17);
+    if (searchMarker) searchMarker.setMap(null);
+    searchMarker = new google.maps.Marker({ position: c, map, title: c.lat + ', ' + c.lng });
+  };
+  btn.onclick = go;
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  box.append(inp, btn);
+  map.controls[google.maps.ControlPosition.TOP_LEFT].push(box);
+}
+
+// ---------- Initialisation ----------
+function initMap() {
+  map = new google.maps.Map(document.getElementById('map'), {
+    center: { lat: 43.2269, lng: 6.1431 }, zoom: 10, mapTypeId: 'roadmap',
+    ...(MAP_ID ? { mapId: MAP_ID } : {}),
+    mapTypeControl: true,
+    mapTypeControlOptions: { mapTypeIds: ['roadmap', 'satellite', 'hybrid', 'terrain'] },
+    streetViewControl: true,
+    streetViewControlOptions: { position: google.maps.ControlPosition.LEFT_BOTTOM },
+    fullscreenControl: true, gestureHandling: 'greedy', clickableIcons: false
+  });
+
+  const R = 20037508.342789244;
+  cadLayer = new google.maps.ImageMapType({
+    tileSize: new google.maps.Size(256, 256), opacity: 0.9,
+    getTileUrl: (c, z) => {
+      const n = Math.pow(2, z);
+      if (c.y < 0 || c.y >= n) return null;
+      const x = ((c.x % n) + n) % n, size = 2 * R / n;
+      const minx = -R + x * size, maxy = R - c.y * size;
+      return 'https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap' +
+        '&LAYERS=CADASTRALPARCELS.PARCELLAIRE_EXPRESS&STYLES=&CRS=EPSG:3857' +
+        '&BBOX=' + [minx, maxy - size, minx + size, maxy].join(',') +
+        '&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=TRUE';
+    }
+  });
+  let cadOn = false;
+  document.getElementById('cad').onchange = e => {
+    if (e.target.checked && !cadOn) { map.overlayMapTypes.insertAt(0, cadLayer); cadOn = true; }
+    else if (!e.target.checked && cadOn) { map.overlayMapTypes.removeAt(0); cadOn = false; }
+  };
+
+  const svLayer = new google.maps.StreetViewCoverageLayer();
+  document.getElementById('sv').onchange = e => svLayer.setMap(e.target.checked ? map : null);
+
+  line = new google.maps.Polyline({ map, path: [], strokeColor: '#977A4D', strokeWeight: 4, clickable: false });
+  map.addListener('click', e => {
+    const md = mode();
+    if (md === 'trace') addPoint(e.latLng);
+    else if (md === 'sv') openStreetView(e.latLng);
+    else verifier(e.latLng);
+  });
+
+  initSearch().finally(initGps);
+  if (window.initNav) initNav();
+  try { avoided = JSON.parse(localStorage.getItem(AVOID_STORE) || '[]'); } catch (e) { avoided = []; }
+  avoided.forEach(drawAvoid);
+
+  document.getElementById('undo').onclick = () => {
+    if (!markers.length) return;
+    markers.pop().setMap(null); pts.pop(); segs.length = modes.length = Math.max(0, pts.length - 1); refresh();
+  };
+  document.getElementById('clear').onclick = clearRoute;
+  fillSaved();
+  document.getElementById('save').onclick = saveRoute;
+  document.getElementById('open').onclick = openRoute;
+  document.getElementById('del').onclick = deleteRoute;
+  document.getElementById('gpx').onclick = exportGpx;
+  document.getElementById('kml').onclick = exportKml;
+  document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => {
+    if (mode() !== 'check') {
+      document.getElementById('fiche').style.display = 'none';
+      if (checkMarker) checkMarker.setMap(null);
+    }
+  });
+}
+window.initMap = initMap;
+
+function download(name, text, type) {
+  const cap = window.Capacitor;
+  if (cap && cap.isNativePlatform && cap.isNativePlatform()) {
+    (async () => {
+      try {
+        const { Filesystem, Share } = cap.Plugins;
+        const r = await Filesystem.writeFile({ path: name, data: text, directory: 'CACHE', encoding: 'utf8' });
+        await Share.share({ title: name, url: r.uri, dialogTitle: 'Enregistrer ou envoyer le fichier' });
+      } catch (e) {
+        const m = String((e && e.message) || e);
+        if (!/cancel/i.test(m)) alert('Export impossible : ' + m);
+      }
+    })();
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function exportGpx() {
+  if (pts.length < 2) return alert('Ajoutez au moins 2 points.');
+  const seg = fullPath().map(p => `      <trkpt lat="${p.lat.toFixed(6)}" lon="${p.lng.toFixed(6)}"></trkpt>`).join('\n');
+  download('itineraire.gpx', `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Carte cadastre" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>Itinéraire</name>
+    <trkseg>
+${seg}
+    </trkseg>
+  </trk>
+</gpx>`, 'application/gpx+xml');
+}
+function exportKml() {
+  if (pts.length < 2) return alert('Ajoutez au moins 2 points.');
+  const coords = fullPath().map(p => `${p.lng.toFixed(6)},${p.lat.toFixed(6)},0`).join(' ');
+  download('itineraire.kml', `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <Placemark>
+      <name>Itinéraire</name>
+      <LineString><tessellate>1</tessellate><coordinates>${coords}</coordinates></LineString>
+    </Placemark>
+  </Document>
+</kml>`, 'application/vnd.google-earth.kml+xml');
+}
+</script>
+
+<script>
+// ---------- Navigation en temps réel, points marqués et photos ----------
+const $ = id => document.getElementById(id);
+const nav = {
+  watchId: null, active: false, last: null, trail: [], start: 0, done: 0,
+  altS: null, altRef: null, ascent: 0, autoCenter: true,
+  posMarker: null, accCircle: null, trailLine: null
+};
+const fmtKm = m => (m / 1000).toFixed(2).replace('.', ',') + ' km';
+const fmtDur = s => {
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? h + ' h ' + String(m).padStart(2, '0') : m + ' min';
+};
+
+// Position du point p sur le tracé : distance au tracé, distance parcourue le long du tracé, longueur totale
+function projectOnPath(p, path) {
+  if (path.length < 2) return null;
+  const k = Math.cos(p.lat * Math.PI / 180), m = 111320;
+  let best = { off: Infinity, along: 0 }, acc = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    const ax = (a.lng - p.lng) * k * m, ay = (a.lat - p.lat) * m;
+    const bx = (b.lng - p.lng) * k * m, by = (b.lat - p.lat) * m;
+    const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+    let t = len2 ? -(ax * dx + ay * dy) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const off = Math.hypot(ax + t * dx, ay + t * dy);
+    const segLen = Math.sqrt(len2);
+    if (off < best.off) best = { off, along: acc + t * segLen };
+    acc += segLen;
+  }
+  return { off: best.off, along: best.along, total: acc };
+}
+
+function initNav() {
+  nav.trailLine = new google.maps.Polyline({
+    map, path: [], strokeColor: '#2B7BE4', strokeWeight: 3, strokeOpacity: 0.9, clickable: false, zIndex: 5
+  });
+  $('navstart').onclick = () => (nav.active ? stopNav() : startNav());
+  $('navstop').onclick = stopNav;
+  $('navexport').onclick = exportTrail;
+  $('navmark').onclick = openPoiModal;
+  $('panelmark').onclick = openPoiModal;
+  $('recenter').onclick = () => {
+    nav.autoCenter = true;
+    if (nav.last) map.panTo(nav.last);
+    $('recenter').style.display = 'none';
+  };
+  map.addListener('dragstart', () => {
+    if (nav.active) { nav.autoCenter = false; $('recenter').style.display = 'block'; }
+  });
+  // Bouton « Ma position » sur la carte
+  const locBtn = document.createElement('button');
+  locBtn.title = 'Zoomer sur ma position';
+  locBtn.setAttribute('aria-label', 'Zoomer sur ma position');
+  locBtn.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="5" fill="none" stroke="#131925" stroke-width="2"/><circle cx="12" cy="12" r="1.8" fill="#131925"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="#131925" stroke-width="2"/></svg>';
+  locBtn.style.cssText = 'background:#FFFFFF;border:0;border-radius:2px;box-shadow:0 1px 4px rgba(0,0,0,.3);width:40px;height:40px;margin:10px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;';
+  locBtn.onclick = locateMe;
+  map.controls[google.maps.ControlPosition.LEFT_CENTER].push(locBtn);
+  $('gpxbtn').onclick = () => $('gpxfile').click();
+  $('gpxfile').onchange = e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) importGpx(f);
+  };
+  $('gpxclear').onclick = () => {
+    if (gpxLine) { gpxLine.setMap(null); gpxLine = null; }
+    $('fiche').style.display = 'none';
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && nav.active && !wakeLock) requestWake();
+  });
+  if (isNative()) {
+    $('awake').checked = false;
+    $('awake').parentElement.style.display = 'none';
+  }
+  $('exportall').onclick = exportAll;
+  $('importall').onclick = () => $('importfile').click();
+  $('importfile').onchange = e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) importFile(f);
+  };
+  $('menubtn').onclick = () => $('panel').classList.toggle('hidden');
+  if (window.innerWidth < 700) $('panel').classList.add('hidden');
+  $('changekey').onclick = () => {
+    try { $('keyinput').value = localStorage.getItem(KEY_STORE) || ''; } catch (e) {}
+    $('mapidinput').value = MAP_ID;
+    $('keybox').style.display = 'flex';
+  };
+  setInterval(() => {
+    if (nav.active) $('n-time').textContent = fmtDur((Date.now() - nav.start) / 1000);
+  }, 1000);
+  initPois();
+}
+
+const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+let nativeWatcherId = null;
+
+function startGeoWatch() {
+  const BG = isNative() && window.Capacitor.Plugins.BackgroundGeolocation;
+  if (BG) {
+    // Application Android : le suivi continue téléphone verrouillé (notification permanente)
+    BG.addWatcher({
+      backgroundTitle: 'Carte Chemins',
+      backgroundMessage: 'Suivi de votre itinéraire en cours',
+      requestPermissions: true, stale: false, distanceFilter: 5
+    }, (loc, err) => {
+      if (err) {
+        if (err.code === 'NOT_AUTHORIZED') {
+          onPosErr({ code: 1 });
+          if (confirm('Localisation refusée. Ouvrir les réglages de l\'application ?')) BG.openSettings();
+        } else onPosErr({ code: 2 });
+        return;
+      }
+      onPos({
+        coords: {
+          latitude: loc.latitude, longitude: loc.longitude, accuracy: loc.accuracy,
+          altitude: loc.altitude, speed: loc.speed, heading: loc.bearing
+        },
+        timestamp: loc.time
+      });
+    }).then(id => {
+      nativeWatcherId = id;
+      if (!nav.active) { BG.removeWatcher({ id }); nativeWatcherId = null; }
+    });
+    return;
+  }
+  nav.watchId = navigator.geolocation.watchPosition(onPos, onPosErr, {
+    enableHighAccuracy: true, maximumAge: 1000, timeout: 30000
+  });
+}
+
+function stopGeoWatch() {
+  if (nativeWatcherId !== null) {
+    window.Capacitor.Plugins.BackgroundGeolocation.removeWatcher({ id: nativeWatcherId });
+    nativeWatcherId = null;
+  }
+  if (nav.watchId !== null) navigator.geolocation.clearWatch(nav.watchId);
+}
+
+function startNav() {
+  if (!('geolocation' in navigator)) return alert('La localisation n\'est pas disponible sur cet appareil.');
+  if (!window.isSecureContext && location.protocol !== 'file:') {
+    return alert('La localisation exige une page en https.');
+  }
+  Object.assign(nav, { trail: [], done: 0, altS: null, altRef: null, ascent: 0, last: null, start: Date.now(), autoCenter: true });
+  nav.trailLine.setPath([]);
+  if (locMarker) { locMarker.setMap(null); locMarker = null; }
+  ['n-rest', 'n-speed', 'n-eta', 'n-alt'].forEach(id => $(id).textContent = '–');
+  $('n-done').textContent = '0,00 km';
+  $('n-asc').textContent = '0 m';
+  $('n-time').textContent = '0 min';
+  $('offroute').style.display = 'none';
+  $('recenter').style.display = 'none';
+  $('navmsg').textContent = 'Recherche de votre position…';
+  if ($('rotate').checked && !(map.getRenderingType && map.getRenderingType() === google.maps.RenderingType.VECTOR)) {
+    $('navmsg').textContent += ' Rotation de la carte indisponible : renseignez un ID de carte vectoriel (bouton « Clé API / ID de carte »).';
+  }
+  $('nav').style.display = 'block';
+  $('navstart').textContent = 'Arrêter la navigation';
+  nav.active = true;
+  requestWake();
+  startGeoWatch();
+  if (window.innerWidth < 700) $('panel').classList.add('hidden');
+}
+
+function stopNav() {
+  stopGeoWatch();
+  nav.watchId = null; nav.active = false; nav.last = null;
+  releaseWake();
+  if (nav.posMarker) { nav.posMarker.setMap(null); nav.posMarker = null; }
+  if (nav.accCircle) { nav.accCircle.setMap(null); nav.accCircle = null; }
+  $('offroute').style.display = 'none';
+  $('recenter').style.display = 'none';
+  $('navmsg').textContent = 'Navigation arrêtée. La trace reste exportable.';
+  $('navstart').textContent = 'Démarrer la navigation';
+}
+
+function onPosErr(e) {
+  const msg = e.code === 1 ? 'Localisation refusée. Autorisez-la dans les réglages du navigateur et du téléphone.'
+    : e.code === 2 ? 'Position indisponible (signal GPS faible).'
+    : 'Délai dépassé pour obtenir la position.';
+  if (e.code === 1) stopNav();
+  $('navmsg').textContent = msg;
+}
+
+let navSpeed = null;
+function onPos(pos) {
+  const c = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+  const acc = pos.coords.accuracy || 0;
+  const now = pos.timestamp || Date.now();
+  nav.last = c;
+  $('navmsg').textContent = 'Précision GPS : ' + Math.round(acc) + ' m';
+
+  if (!nav.posMarker) {
+    nav.posMarker = new google.maps.Marker({
+      map, position: c, zIndex: 20,
+      icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#2B7BE4', fillOpacity: 1, strokeColor: '#FFFFFF', strokeWeight: 3 }
+    });
+    nav.accCircle = new google.maps.Circle({
+      map, center: c, radius: acc, strokeWeight: 0, fillColor: '#2B7BE4', fillOpacity: 0.15, clickable: false
+    });
+    map.setZoom(Math.max(map.getZoom(), 17));
+  } else {
+    nav.posMarker.setPosition(c);
+    nav.accCircle.setCenter(c);
+    nav.accCircle.setRadius(acc);
+  }
+
+  // Trace parcourue, vitesse, altitude et dénivelé
+  let speed = pos.coords.speed;
+  if (acc <= 40) {
+    const alt = pos.coords.altitude;
+    const prev = nav.trail[nav.trail.length - 1];
+    if (!prev) nav.trail.push({ lat: c.lat, lng: c.lng, alt, t: now });
+    else {
+      const d = haversine(prev, c);
+      if (d >= 5) {
+        nav.done += d;
+        nav.trail.push({ lat: c.lat, lng: c.lng, alt, t: now });
+        if (speed == null) speed = d / Math.max(1, (now - prev.t) / 1000);
+      }
+    }
+    nav.trailLine.setPath(nav.trail.map(p => ({ lat: p.lat, lng: p.lng })));
+    if (alt != null) {
+      nav.altS = nav.altS == null ? alt : nav.altS * 0.8 + alt * 0.2;
+      if (nav.altRef == null) nav.altRef = nav.altS;
+      else if (nav.altS - nav.altRef > 3) { nav.ascent += nav.altS - nav.altRef; nav.altRef = nav.altS; }
+      else if (nav.altRef - nav.altS > 3) nav.altRef = nav.altS;
+    }
+  }
+  if (speed != null) navSpeed = speed;
+  $('n-speed').textContent = navSpeed != null ? (navSpeed * 3.6).toFixed(1).replace('.', ',') + ' km/h' : '–';
+  $('n-done').textContent = fmtKm(nav.done);
+  $('n-alt').textContent = nav.altS != null ? Math.round(nav.altS) + ' m' : '–';
+  $('n-asc').textContent = Math.round(nav.ascent) + ' m';
+
+  // Position par rapport à l'itinéraire : distance restante, arrivée estimée, alerte hors parcours
+  const path = fullPath();
+  const pr = path.length > 1 ? projectOnPath(c, path) : null;
+  if (pr) {
+    const remaining = Math.max(0, pr.total - pr.along);
+    $('n-rest').textContent = fmtKm(remaining);
+    const elapsed = (Date.now() - nav.start) / 1000;
+    const avg = (elapsed > 60 && nav.done > 50) ? nav.done / elapsed : 4000 / 3600;
+    $('n-eta').textContent = new Date(Date.now() + remaining / avg * 1000)
+      .toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    if (pr.off > Math.max(30, acc)) {
+      $('offroute').textContent = 'Hors parcours : à ' + Math.round(pr.off) + ' m de l\'itinéraire';
+      $('offroute').style.display = 'block';
+    } else $('offroute').style.display = 'none';
+  } else {
+    $('n-rest').textContent = '–'; $('n-eta').textContent = '–';
+    $('offroute').style.display = 'none';
+  }
+
+  // Carte : centrage et orientation selon le cap
+  if (nav.autoCenter) map.panTo(c);
+  const h = pos.coords.heading;
+  if ($('rotate').checked && h != null && !isNaN(h) && map.getRenderingType &&
+      map.getRenderingType() === google.maps.RenderingType.VECTOR) map.setHeading(h);
+}
+
+function exportTrail() {
+  if (nav.trail.length < 2) return alert('Aucune trace enregistrée pour le moment.');
+  const seg = nav.trail.map(p =>
+    `      <trkpt lat="${p.lat.toFixed(6)}" lon="${p.lng.toFixed(6)}">` +
+    (p.alt != null ? `<ele>${p.alt.toFixed(1)}</ele>` : '') +
+    `<time>${new Date(p.t).toISOString()}</time></trkpt>`).join('\n');
+  download('balade-' + new Date().toISOString().slice(0, 10) + '.gpx', `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Carte cadastre" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>Balade</name>
+    <trkseg>
+${seg}
+    </trkseg>
+  </trk>
+</gpx>`, 'application/gpx+xml');
+}
+
+// ---------- Points marqués avec note et photos (IndexedDB) ----------
+function idbOpen() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('carte_chemins', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('points', { keyPath: 'id', autoIncrement: true });
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function dbAll() {
+  const db = await idbOpen();
+  return new Promise((res, rej) => {
+    const q = db.transaction('points').objectStore('points').getAll();
+    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+  });
+}
+async function dbPut(rec) {
+  const db = await idbOpen();
+  return new Promise((res, rej) => {
+    const q = db.transaction('points', 'readwrite').objectStore('points').put(rec);
+    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+  });
+}
+async function dbDel(id) {
+  const db = await idbOpen();
+  return new Promise((res, rej) => {
+    const q = db.transaction('points', 'readwrite').objectStore('points').delete(id);
+    q.onsuccess = () => res(); q.onerror = () => rej(q.error);
+  });
+}
+
+function resizeImage(file, maxSide = 1280, quality = 0.8) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      res(c.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Photo illisible')); };
+    img.src = url;
+  });
+}
+
+const poiMarkers = new Map();
+let poiInfo, poiPos = null;
+
+async function initPois() {
+  poiInfo = new google.maps.InfoWindow();
+  $('poiCancel').onclick = () => { $('poiModal').style.display = 'none'; };
+  $('poiSave').onclick = savePoi;
+  $('poiFiles').onchange = () => {
+    const prev = $('poiPrev'); prev.innerHTML = '';
+    Array.from($('poiFiles').files).forEach(f => {
+      const im = document.createElement('img');
+      im.src = URL.createObjectURL(f);
+      prev.appendChild(im);
+    });
+  };
+  $('lightbox').onclick = () => { $('lightbox').style.display = 'none'; };
+  try { (await dbAll()).forEach(addPoiMarker); }
+  catch (e) { console.warn('Points marqués indisponibles', e); }
+}
+
+function poiContent(p, marker) {
+  const d = document.createElement('div');
+  d.style.cssText = 'max-width:240px;color:#131925;font-family:inherit;font-weight:300;font-size:13px;';
+  const note = document.createElement('div');
+  note.textContent = p.note || '(sans note)';
+  note.style.cssText = 'font-weight:400;margin-bottom:4px;white-space:pre-wrap;';
+  const date = document.createElement('div');
+  date.textContent = new Date(p.date).toLocaleString('fr-FR');
+  date.style.cssText = 'font-size:11px;color:#6b6b6b;margin-bottom:6px;';
+  d.append(note, date);
+  (p.photos || []).forEach(src => {
+    const im = document.createElement('img');
+    im.src = src;
+    im.style.cssText = 'width:72px;height:72px;object-fit:cover;border-radius:4px;margin:0 4px 4px 0;cursor:pointer;';
+    im.onclick = () => { $('lightboxImg').src = src; $('lightbox').style.display = 'flex'; };
+    d.appendChild(im);
+  });
+  const del = document.createElement('button');
+  del.textContent = 'Supprimer ce point';
+  del.style.cssText = 'display:block;width:100%;margin-top:6px;padding:6px;background:#977A4D;color:#FFFFFF;border:0;border-radius:5px;font-family:inherit;cursor:pointer;';
+  del.onclick = async () => {
+    if (!confirm('Supprimer ce point marqué ?')) return;
+    try { await dbDel(p.id); } catch (e) { return alert('Suppression impossible.'); }
+    marker.setMap(null); poiMarkers.delete(p.id); poiInfo.close();
+  };
+  d.appendChild(del);
+  return d;
+}
+
+function addPoiMarker(p) {
+  const m = new google.maps.Marker({
+    map, position: { lat: p.lat, lng: p.lng }, title: p.note || 'Point marqué', zIndex: 10,
+    icon: { path: google.maps.SymbolPath.CIRCLE, scale: 9, fillColor: '#E8912D', fillOpacity: 1, strokeColor: '#FFFFFF', strokeWeight: 2 }
+  });
+  m.addListener('click', () => {
+    poiInfo.setContent(poiContent(p, m));
+    poiInfo.open({ map, anchor: m });
+  });
+  poiMarkers.set(p.id, m);
+}
+
+function openPoiModal() {
+  const ctr = map.getCenter();
+  poiPos = nav.last || { lat: ctr.lat(), lng: ctr.lng() };
+  $('poiWhere').textContent = nav.last ? 'Position GPS actuelle' : 'Centre de la carte (navigation non démarrée)';
+  $('poiNote').value = ''; $('poiFiles').value = ''; $('poiPrev').innerHTML = '';
+  $('poiModal').style.display = 'flex';
+}
+
+async function savePoi() {
+  const btn = $('poiSave');
+  btn.disabled = true; btn.textContent = 'Enregistrement…';
+  try {
+    const photos = [];
+    for (const f of Array.from($('poiFiles').files)) photos.push(await resizeImage(f));
+    const rec = { lat: poiPos.lat, lng: poiPos.lng, note: $('poiNote').value.trim(), date: new Date().toISOString(), photos };
+    rec.id = await dbPut(rec);
+    addPoiMarker(rec);
+    $('poiModal').style.display = 'none';
+  } catch (e) {
+    alert('Enregistrement impossible : ' + (e && e.message ? e.message : e));
+  }
+  btn.disabled = false; btn.textContent = 'Enregistrer';
+}
+
+// ---------- Export / import entre appareils (PC et téléphone) ----------
+async function exportAll() {
+  let points = [];
+  try { points = await dbAll(); } catch (e) {}
+  const data = {
+    type: 'carte-chemins', version: 1, date: new Date().toISOString(),
+    routes: readRoutes(), points, avoided
+  };
+  const name = 'sauvegarde-carte-' + new Date().toISOString().slice(0, 10) + '.json';
+  const text = JSON.stringify(data);
+  const mobile = navigator.maxTouchPoints > 0 && /Android|iPhone|iPad/i.test(navigator.userAgent);
+  if (mobile && navigator.canShare) {
+    const file = new File([text], name, { type: 'application/json' });
+    if (navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Mes itinéraires' }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+  }
+  download(name, text, 'application/json');
+  alert('Fichier « ' + name + ' » téléchargé. Envoyez-le sur l\'autre appareil (e-mail, WhatsApp, Drive…), ouvrez la carte là-bas et touchez « Importer depuis un autre appareil ».');
+}
+
+const isNum = v => typeof v === 'number' && isFinite(v);
+
+async function importFile(file) {
+  let data;
+  try { data = JSON.parse(await file.text()); } catch (e) { return alert('Fichier illisible.'); }
+  if (!data || data.type !== 'carte-chemins') return alert('Ce fichier n\'est pas une sauvegarde de cette carte.');
+
+  // Itinéraires
+  const routes = readRoutes();
+  let nr = 0, first = null;
+  (Array.isArray(data.routes) ? data.routes : []).forEach(r => {
+    if (!r || !Array.isArray(r.pts) || r.pts.length < 2) return;
+    if (!r.pts.every(p => p && isNum(p.lat) && isNum(p.lng))) return;
+    const base = String(r.name || 'Itinéraire').slice(0, 100);
+    const date = typeof r.date === 'string' ? r.date : new Date().toISOString();
+    if (routes.some(x => x.name === base && x.date === date)) return; // déjà importé
+    let name = base, i = 2;
+    while (routes.some(x => x.name === name)) name = base + ' (' + (i++) + ')';
+    const n = r.pts.length - 1;
+    const ok = s => Array.isArray(s) && s.every(q => q && isNum(q.lat) && isNum(q.lng));
+    routes.push({
+      name, date,
+      pts: r.pts.map(p => ({ lat: p.lat, lng: p.lng })),
+      modes: Array.from({ length: n }, (_, k) => !!(r.modes && r.modes[k])),
+      segs: Array.from({ length: n }, (_, k) => (r.segs && ok(r.segs[k]) ? r.segs[k].map(q => ({ lat: q.lat, lng: q.lng })) : null))
+    });
+    nr++; if (!first) first = name;
+  });
+  if (nr) writeRoutes(routes);
+
+  // Points marqués (notes et photos)
+  let np = 0;
+  try {
+    const existing = await dbAll();
+    for (const p of (Array.isArray(data.points) ? data.points : [])) {
+      if (!p || !isNum(p.lat) || !isNum(p.lng)) continue;
+      if (existing.some(e => e.date === p.date && e.lat === p.lat && e.lng === p.lng)) continue;
+      const rec = {
+        lat: p.lat, lng: p.lng, note: String(p.note || '').slice(0, 2000),
+        date: typeof p.date === 'string' ? p.date : new Date().toISOString(),
+        photos: (Array.isArray(p.photos) ? p.photos : []).filter(s => typeof s === 'string' && s.startsWith('data:image/'))
+      };
+      rec.id = await dbPut(rec);
+      addPoiMarker(rec);
+      np++;
+    }
+  } catch (e) { console.warn('Import des points impossible', e); }
+
+  // Chemins à éviter
+  let na = 0;
+  (Array.isArray(data.avoided) ? data.avoided : []).forEach(a => {
+    if (!a || !isNum(a.lat) || !isNum(a.lng)) return;
+    if (avoided.some(x => x.lat === a.lat && x.lng === a.lng)) return;
+    const p = { lat: a.lat, lng: a.lng };
+    avoided.push(p); drawAvoid(p); na++;
+  });
+  if (na) saveAvoided();
+
+  fillSaved(first);
+  if (first && pts.length === 0) openRoute(); // ouvre directement le premier itinéraire importé
+  alert('Import terminé : ' + nr + ' itinéraire(s), ' + np + ' point(s) marqué(s), ' + na + ' chemin(s) à éviter.');
+}
+
+// ---------- Écran toujours allumé pendant la navigation ----------
+let wakeLock = null;
+async function requestWake() {
+  if (!$('awake').checked) return;
+  if (!('wakeLock' in navigator)) {
+    $('navmsg').textContent = 'Écran toujours allumé non pris en charge par ce navigateur.';
+    return;
+  }
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  } catch (e) { console.warn('Écran toujours allumé refusé', e); }
+}
+function releaseWake() {
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+}
+
+// ---------- Zoomer sur ma position ----------
+let locMarker = null;
+function locateMe() {
+  const go = c => { map.setCenter(c); map.setZoom(Math.max(map.getZoom(), 17)); };
+  if (nav.active) {
+    nav.autoCenter = true;
+    $('recenter').style.display = 'none';
+    if (nav.last) return go(nav.last);
+  }
+  if (!('geolocation' in navigator)) return alert('La localisation n\'est pas disponible sur cet appareil.');
+  if (!window.isSecureContext && location.protocol !== 'file:') return alert('La localisation exige une page en https.');
+  navigator.geolocation.getCurrentPosition(pos => {
+    const c = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+    go(c);
+    if (!nav.active) {
+      if (!locMarker) {
+        locMarker = new google.maps.Marker({
+          map, position: c, zIndex: 20, title: 'Ma position',
+          icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#2B7BE4', fillOpacity: 1, strokeColor: '#FFFFFF', strokeWeight: 3 }
+        });
+      } else locMarker.setPosition(c);
+    }
+  }, e => {
+    alert(e.code === 1 ? 'Localisation refusée. Autorisez-la dans les réglages du navigateur et du téléphone.'
+      : e.code === 2 ? 'Position indisponible (signal GPS faible).' : 'Délai dépassé pour obtenir la position.');
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+}
+
+// ---------- Import d'une trace GPX (enregistrée par une autre appli) ----------
+let gpxLine = null;
+
+function parseGpx(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) return null;
+  let nodes = Array.from(doc.getElementsByTagName('trkpt'));
+  if (!nodes.length) nodes = Array.from(doc.getElementsByTagName('rtept'));
+  const out = [];
+  nodes.forEach(n => {
+    const lat = parseFloat(n.getAttribute('lat')), lng = parseFloat(n.getAttribute('lon'));
+    if (!isFinite(lat) || !isFinite(lng)) return;
+    const e = n.getElementsByTagName('ele')[0], t = n.getElementsByTagName('time')[0];
+    out.push({ lat, lng, ele: e ? parseFloat(e.textContent) : null, t: t ? Date.parse(t.textContent) : null });
+  });
+  return out;
+}
+
+async function importGpx(file) {
+  let text;
+  try { text = await file.text(); } catch (e) { return alert('Fichier illisible.'); }
+  const tr = parseGpx(text);
+  if (!tr || tr.length < 2) return alert('Aucune trace trouvée dans ce fichier GPX.');
+  if (gpxLine) gpxLine.setMap(null);
+  const ll = tr.map(p => ({ lat: p.lat, lng: p.lng }));
+  gpxLine = new google.maps.Polyline({
+    map, path: ll, strokeColor: '#8E44AD', strokeWeight: 4, strokeOpacity: 0.9, clickable: false, zIndex: 4
+  });
+  const b = new google.maps.LatLngBounds();
+  ll.forEach(p => b.extend(p));
+  map.fitBounds(b);
+
+  // Statistiques de la trace
+  let d = 0;
+  for (let i = 1; i < tr.length; i++) d += haversine(tr[i - 1], tr[i]);
+  let ascent = 0, ref = null, sm = null;
+  tr.forEach(p => {
+    if (p.ele == null || !isFinite(p.ele)) return;
+    sm = sm == null ? p.ele : sm * 0.8 + p.ele * 0.2;
+    if (ref == null) ref = sm;
+    else if (sm - ref > 3) { ascent += sm - ref; ref = sm; }
+    else if (ref - sm > 3) ref = sm;
+  });
+  const rowsObj = { 'Distance': fmtKm(d) };
+  const first = tr.find(p => p.t != null && isFinite(p.t));
+  const last = [...tr].reverse().find(p => p.t != null && isFinite(p.t));
+  if (first && last && last.t > first.t) rowsObj['Durée'] = fmtDur((last.t - first.t) / 1000);
+  if (sm != null) rowsObj['Dénivelé +'] = Math.round(ascent) + ' m';
+
+  // Comparaison avec l'itinéraire tracé sur la carte
+  const path = fullPath();
+  let cmp = '';
+  if (path.length > 1) {
+    const step = Math.max(1, Math.floor(tr.length / 3000));
+    let max = 0, within = 0, n = 0;
+    for (let i = 0; i < tr.length; i += step) {
+      const pr = projectOnPath(tr[i], path);
+      n++;
+      if (pr.off <= 30) within++;
+      if (pr.off > max) max = pr.off;
+    }
+    rowsObj['Écart maximal à l\'itinéraire'] = Math.round(max) + ' m';
+    rowsObj['Part de la trace à moins de 30 m'] = Math.round(100 * within / n) + ' %';
+  } else cmp = '<div class="small">Aucun itinéraire tracé : pas de comparaison.</div>';
+
+  const f = $('fiche');
+  f.style.display = 'block';
+  f.innerHTML = '<h2>Trace importée (en violet)</h2>' + rows(rowsObj) + cmp;
+}
+</script>
+</body>
+</html>

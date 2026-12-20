@@ -1,0 +1,11 @@
+{
+  "appId": "fr.maxence.carte",
+  "appName": "Carte Chemins",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "useLegacyBridge": true
+  }
+}
