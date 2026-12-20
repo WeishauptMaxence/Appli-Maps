@@ -100,7 +100,11 @@
   <hr>
   <button id="navstart">Démarrer la navigation</button>
   <label class="chk"><input type="checkbox" id="rotate" checked> Carte orientée selon mon cap</label>
+  <label class="chk"><input type="checkbox" id="awake" checked> Garder l'écran allumé pendant la navigation</label>
   <button id="panelmark" class="sec">Marquer un point (+ photos)</button>
+  <button id="gpxbtn" class="sec">Importer une trace GPX</button>
+  <button id="gpxclear" class="sec">Effacer la trace importée</button>
+  <input id="gpxfile" type="file" accept=".gpx,application/gpx+xml,text/xml,application/xml" style="display:none">
   <button id="changekey" class="sec">Clé API / ID de carte</button>
   <div id="hint">Tracer : cliquez pour ajouter des points, clic droit sur un point pour le supprimer. Vérifier : cliquez sur un chemin pour voir les indices de chaque source. Street View : glissez le bonhomme jaune.</div>
 </div>
@@ -674,6 +678,20 @@ function initMap() {
 window.initMap = initMap;
 
 function download(name, text, type) {
+  const cap = window.Capacitor;
+  if (cap && cap.isNativePlatform && cap.isNativePlatform()) {
+    (async () => {
+      try {
+        const { Filesystem, Share } = cap.Plugins;
+        const r = await Filesystem.writeFile({ path: name, data: text, directory: 'CACHE', encoding: 'utf8' });
+        await Share.share({ title: name, url: r.uri, dialogTitle: 'Enregistrer ou envoyer le fichier' });
+      } catch (e) {
+        const m = String((e && e.message) || e);
+        if (!/cancel/i.test(m)) alert('Export impossible : ' + m);
+      }
+    })();
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type }));
   a.download = name;
@@ -742,10 +760,22 @@ function projectOnPath(p, path) {
   return { off: best.off, along: best.along, total: acc };
 }
 
+function saveTrail() {
+  try { localStorage.setItem('trace_en_cours', JSON.stringify({ trail: nav.trail, done: nav.done, ascent: nav.ascent })); } catch (e) {}
+}
+
 function initNav() {
   nav.trailLine = new google.maps.Polyline({
     map, path: [], strokeColor: '#2B7BE4', strokeWeight: 3, strokeOpacity: 0.9, clickable: false, zIndex: 5
   });
+  try {
+    const sv = JSON.parse(localStorage.getItem('trace_en_cours') || 'null');
+    if (sv && sv.trail && sv.trail.length >= 2) {
+      nav.trail = sv.trail; nav.done = sv.done || 0; nav.ascent = sv.ascent || 0;
+      nav.trailLine.setPath(nav.trail.map(p => ({ lat: p.lat, lng: p.lng })));
+      $('navmsg').textContent = 'Dernière trace restaurée : vous pouvez l\'exporter.';
+    }
+  } catch (e) {}
   $('navstart').onclick = () => (nav.active ? stopNav() : startNav());
   $('navstop').onclick = stopNav;
   $('navexport').onclick = exportTrail;
@@ -759,6 +789,31 @@ function initNav() {
   map.addListener('dragstart', () => {
     if (nav.active) { nav.autoCenter = false; $('recenter').style.display = 'block'; }
   });
+  // Bouton « Ma position » sur la carte
+  const locBtn = document.createElement('button');
+  locBtn.title = 'Zoomer sur ma position';
+  locBtn.setAttribute('aria-label', 'Zoomer sur ma position');
+  locBtn.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="5" fill="none" stroke="#131925" stroke-width="2"/><circle cx="12" cy="12" r="1.8" fill="#131925"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="#131925" stroke-width="2"/></svg>';
+  locBtn.style.cssText = 'background:#FFFFFF;border:0;border-radius:2px;box-shadow:0 1px 4px rgba(0,0,0,.3);width:40px;height:40px;margin:10px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;';
+  locBtn.onclick = locateMe;
+  map.controls[google.maps.ControlPosition.LEFT_CENTER].push(locBtn);
+  $('gpxbtn').onclick = () => $('gpxfile').click();
+  $('gpxfile').onchange = e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) importGpx(f);
+  };
+  $('gpxclear').onclick = () => {
+    if (gpxLine) { gpxLine.setMap(null); gpxLine = null; }
+    $('fiche').style.display = 'none';
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && nav.active && !wakeLock) requestWake();
+  });
+  if (isNative()) {
+    $('awake').checked = false;
+    $('awake').parentElement.style.display = 'none';
+  }
   $('exportall').onclick = exportAll;
   $('importall').onclick = () => $('importfile').click();
   $('importfile').onchange = e => {
@@ -779,13 +834,63 @@ function initNav() {
   initPois();
 }
 
+const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+let nativeWatcherId = null;
+
+function startGeoWatch() {
+  const BG = isNative() && window.Capacitor.Plugins.BackgroundGeolocation;
+  if (BG) {
+    // Application Android : le suivi continue téléphone verrouillé (notification permanente)
+    BG.addWatcher({
+      backgroundTitle: 'Carte Chemins',
+      backgroundMessage: 'Suivi de votre itinéraire en cours',
+      requestPermissions: true, stale: false, distanceFilter: 5
+    }, (loc, err) => {
+      if (err) {
+        if (err.code === 'NOT_AUTHORIZED') {
+          onPosErr({ code: 1 });
+          if (confirm('Localisation refusée. Ouvrir les réglages de l\'application ?')) BG.openSettings();
+        } else onPosErr({ code: 2 });
+        return;
+      }
+      onPos({
+        coords: {
+          latitude: loc.latitude, longitude: loc.longitude, accuracy: loc.accuracy,
+          altitude: loc.altitude, speed: loc.speed, heading: loc.bearing
+        },
+        timestamp: loc.time
+      });
+    }).then(id => {
+      nativeWatcherId = id;
+      if (!nav.active) { BG.removeWatcher({ id }); nativeWatcherId = null; }
+    });
+    return;
+  }
+  nav.watchId = navigator.geolocation.watchPosition(onPos, onPosErr, {
+    enableHighAccuracy: true, maximumAge: 1000, timeout: 30000
+  });
+}
+
+function stopGeoWatch() {
+  if (nativeWatcherId !== null) {
+    window.Capacitor.Plugins.BackgroundGeolocation.removeWatcher({ id: nativeWatcherId });
+    nativeWatcherId = null;
+  }
+  if (nav.watchId !== null) navigator.geolocation.clearWatch(nav.watchId);
+}
+
 function startNav() {
   if (!('geolocation' in navigator)) return alert('La localisation n\'est pas disponible sur cet appareil.');
   if (!window.isSecureContext && location.protocol !== 'file:') {
     return alert('La localisation exige une page en https.');
   }
+  if (nav.trail.length >= 2 && confirm('Une trace précédente n\'a pas été effacée. L\'exporter avant de démarrer ?')) {
+    exportTrail();
+    return;
+  }
   Object.assign(nav, { trail: [], done: 0, altS: null, altRef: null, ascent: 0, last: null, start: Date.now(), autoCenter: true });
   nav.trailLine.setPath([]);
+  if (locMarker) { locMarker.setMap(null); locMarker = null; }
   ['n-rest', 'n-speed', 'n-eta', 'n-alt'].forEach(id => $(id).textContent = '–');
   $('n-done').textContent = '0,00 km';
   $('n-asc').textContent = '0 m';
@@ -799,15 +904,15 @@ function startNav() {
   $('nav').style.display = 'block';
   $('navstart').textContent = 'Arrêter la navigation';
   nav.active = true;
-  nav.watchId = navigator.geolocation.watchPosition(onPos, onPosErr, {
-    enableHighAccuracy: true, maximumAge: 1000, timeout: 30000
-  });
+  requestWake();
+  startGeoWatch();
   if (window.innerWidth < 700) $('panel').classList.add('hidden');
 }
 
 function stopNav() {
-  if (nav.watchId !== null) navigator.geolocation.clearWatch(nav.watchId);
+  stopGeoWatch();
   nav.watchId = null; nav.active = false; nav.last = null;
+  releaseWake();
   if (nav.posMarker) { nav.posMarker.setMap(null); nav.posMarker = null; }
   if (nav.accCircle) { nav.accCircle.setMap(null); nav.accCircle = null; }
   $('offroute').style.display = 'none';
@@ -862,6 +967,7 @@ function onPos(pos) {
       }
     }
     nav.trailLine.setPath(nav.trail.map(p => ({ lat: p.lat, lng: p.lng })));
+    saveTrail();
     if (alt != null) {
       nav.altS = nav.altS == null ? alt : nav.altS * 0.8 + alt * 0.2;
       if (nav.altRef == null) nav.altRef = nav.altS;
@@ -1134,6 +1240,121 @@ async function importFile(file) {
   fillSaved(first);
   if (first && pts.length === 0) openRoute(); // ouvre directement le premier itinéraire importé
   alert('Import terminé : ' + nr + ' itinéraire(s), ' + np + ' point(s) marqué(s), ' + na + ' chemin(s) à éviter.');
+}
+
+// ---------- Écran toujours allumé pendant la navigation ----------
+let wakeLock = null;
+async function requestWake() {
+  if (!$('awake').checked) return;
+  if (!('wakeLock' in navigator)) {
+    $('navmsg').textContent = 'Écran toujours allumé non pris en charge par ce navigateur.';
+    return;
+  }
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  } catch (e) { console.warn('Écran toujours allumé refusé', e); }
+}
+function releaseWake() {
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+}
+
+// ---------- Zoomer sur ma position ----------
+let locMarker = null;
+function locateMe() {
+  const go = c => { map.setCenter(c); map.setZoom(Math.max(map.getZoom(), 17)); };
+  if (nav.active) {
+    nav.autoCenter = true;
+    $('recenter').style.display = 'none';
+    if (nav.last) return go(nav.last);
+  }
+  if (!('geolocation' in navigator)) return alert('La localisation n\'est pas disponible sur cet appareil.');
+  if (!window.isSecureContext && location.protocol !== 'file:') return alert('La localisation exige une page en https.');
+  navigator.geolocation.getCurrentPosition(pos => {
+    const c = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+    go(c);
+    if (!nav.active) {
+      if (!locMarker) {
+        locMarker = new google.maps.Marker({
+          map, position: c, zIndex: 20, title: 'Ma position',
+          icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#2B7BE4', fillOpacity: 1, strokeColor: '#FFFFFF', strokeWeight: 3 }
+        });
+      } else locMarker.setPosition(c);
+    }
+  }, e => {
+    alert(e.code === 1 ? 'Localisation refusée. Autorisez-la dans les réglages du navigateur et du téléphone.'
+      : e.code === 2 ? 'Position indisponible (signal GPS faible).' : 'Délai dépassé pour obtenir la position.');
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+}
+
+// ---------- Import d'une trace GPX (enregistrée par une autre appli) ----------
+let gpxLine = null;
+
+function parseGpx(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) return null;
+  let nodes = Array.from(doc.getElementsByTagName('trkpt'));
+  if (!nodes.length) nodes = Array.from(doc.getElementsByTagName('rtept'));
+  const out = [];
+  nodes.forEach(n => {
+    const lat = parseFloat(n.getAttribute('lat')), lng = parseFloat(n.getAttribute('lon'));
+    if (!isFinite(lat) || !isFinite(lng)) return;
+    const e = n.getElementsByTagName('ele')[0], t = n.getElementsByTagName('time')[0];
+    out.push({ lat, lng, ele: e ? parseFloat(e.textContent) : null, t: t ? Date.parse(t.textContent) : null });
+  });
+  return out;
+}
+
+async function importGpx(file) {
+  let text;
+  try { text = await file.text(); } catch (e) { return alert('Fichier illisible.'); }
+  const tr = parseGpx(text);
+  if (!tr || tr.length < 2) return alert('Aucune trace trouvée dans ce fichier GPX.');
+  if (gpxLine) gpxLine.setMap(null);
+  const ll = tr.map(p => ({ lat: p.lat, lng: p.lng }));
+  gpxLine = new google.maps.Polyline({
+    map, path: ll, strokeColor: '#8E44AD', strokeWeight: 4, strokeOpacity: 0.9, clickable: false, zIndex: 4
+  });
+  const b = new google.maps.LatLngBounds();
+  ll.forEach(p => b.extend(p));
+  map.fitBounds(b);
+
+  // Statistiques de la trace
+  let d = 0;
+  for (let i = 1; i < tr.length; i++) d += haversine(tr[i - 1], tr[i]);
+  let ascent = 0, ref = null, sm = null;
+  tr.forEach(p => {
+    if (p.ele == null || !isFinite(p.ele)) return;
+    sm = sm == null ? p.ele : sm * 0.8 + p.ele * 0.2;
+    if (ref == null) ref = sm;
+    else if (sm - ref > 3) { ascent += sm - ref; ref = sm; }
+    else if (ref - sm > 3) ref = sm;
+  });
+  const rowsObj = { 'Distance': fmtKm(d) };
+  const first = tr.find(p => p.t != null && isFinite(p.t));
+  const last = [...tr].reverse().find(p => p.t != null && isFinite(p.t));
+  if (first && last && last.t > first.t) rowsObj['Durée'] = fmtDur((last.t - first.t) / 1000);
+  if (sm != null) rowsObj['Dénivelé +'] = Math.round(ascent) + ' m';
+
+  // Comparaison avec l'itinéraire tracé sur la carte
+  const path = fullPath();
+  let cmp = '';
+  if (path.length > 1) {
+    const step = Math.max(1, Math.floor(tr.length / 3000));
+    let max = 0, within = 0, n = 0;
+    for (let i = 0; i < tr.length; i += step) {
+      const pr = projectOnPath(tr[i], path);
+      n++;
+      if (pr.off <= 30) within++;
+      if (pr.off > max) max = pr.off;
+    }
+    rowsObj['Écart maximal à l\'itinéraire'] = Math.round(max) + ' m';
+    rowsObj['Part de la trace à moins de 30 m'] = Math.round(100 * within / n) + ' %';
+  } else cmp = '<div class="small">Aucun itinéraire tracé : pas de comparaison.</div>';
+
+  const f = $('fiche');
+  f.style.display = 'block';
+  f.innerHTML = '<h2>Trace importée (en violet)</h2>' + rows(rowsObj) + cmp;
 }
 </script>
 </body>
