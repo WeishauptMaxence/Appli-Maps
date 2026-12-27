@@ -10,7 +10,7 @@
   body { font-family: 'REM', sans-serif; font-weight: 300; color: #FFFFFF; background: #131925; }
   #map { position: absolute; inset: 0; }
   .box { background: #131925; border: 1px solid #977A4D; border-radius: 8px; padding: 12px; }
-  #panel { position: absolute; top: 12px; right: 12px; z-index: 5; width: 230px; max-height: calc(100vh - 24px); overflow-y: auto; box-sizing: border-box; }
+  #panel { position: absolute; top: 56px; right: 12px; z-index: 5; width: 230px; max-height: calc(100vh - 56px - 140px); overflow-y: auto; -webkit-overflow-scrolling: touch; box-sizing: border-box; }
   #panel h1 { font-size: 15px; font-weight: 300; margin: 0 0 8px; color: #CEB996; }
   #dist { font-size: 20px; margin: 4px 0 10px; }
   #panel button, #nav button, #fiche button, #keybox button, #poiModal button, #menubtn {
@@ -66,7 +66,7 @@
   #lightbox img { max-width: 95vw; max-height: 90vh; }
   @media (max-width: 700px) {
     #menubtn { display: block; }
-    #panel { top: 100px; max-height: calc(100vh - 112px); }
+    #panel { top: 100px; max-height: calc(100vh - 100px - 140px); }
     #panel.hidden { display: none; }
   }
 </style>
@@ -76,12 +76,14 @@
 
 <div id="panel" class="box">
   <h1>Mode</h1>
-  <label class="chk"><input type="radio" name="mode" value="trace" checked> Tracer l'itinéraire</label>
-  <label class="chk"><input type="radio" name="mode" value="check"> Vérifier un chemin</label>
-  <label class="chk"><input type="radio" name="mode" value="sv"> Ouvrir Street View (clic sur la carte)</label>
+  <label class="chk"><input type="checkbox" class="modechk" id="m-trace"> Tracer l'itinéraire</label>
+  <label class="chk"><input type="checkbox" class="modechk" id="m-sv"> Ouvrir Street View (clic sur la carte)</label>
+  <label class="chk"><input type="checkbox" class="modechk" id="m-check"> Vérifier un chemin</label>
   <hr>
   <label class="chk"><input type="checkbox" id="cad"> Parcelles cadastrales</label>
   <label class="chk"><input type="checkbox" id="sv"> Street View disponible (lignes bleues)</label>
+  <label class="chk"><input type="checkbox" id="showtraces"> Mes traces (balades enregistrées)</label>
+  <label class="chk"><input type="checkbox" id="showroutes"> Mes itinéraires enregistrés</label>
   <label class="chk"><input type="checkbox" id="follow" checked> Suivre les chemins pour les prochains points</label>
   <div id="dist">0,00 km</div>
   <button id="undo" class="sec">Annuler le dernier point</button>
@@ -102,11 +104,15 @@
   <label class="chk"><input type="checkbox" id="rotate" checked> Carte orientée selon mon cap</label>
   <label class="chk"><input type="checkbox" id="awake" checked> Garder l'écran allumé pendant la navigation</label>
   <button id="panelmark" class="sec">Marquer un point (+ photos)</button>
+  <div style="font-size:12px;color:#CEB996;margin:6px 0">Mes balades enregistrées</div>
+  <select id="tracesel" style="width:100%;margin-bottom:6px;padding:6px;border-radius:5px;font-family:inherit;font-weight:300"></select>
+  <button id="traceexp" class="sec">Exporter la balade choisie</button>
+  <button id="tracedel" class="sec">Supprimer la balade choisie</button>
   <button id="gpxbtn" class="sec">Importer une trace GPX</button>
   <button id="gpxclear" class="sec">Effacer la trace importée</button>
   <input id="gpxfile" type="file" accept=".gpx,application/gpx+xml,text/xml,application/xml" style="display:none">
   <button id="changekey" class="sec">Clé API / ID de carte</button>
-  <div id="hint">Tracer : cliquez pour ajouter des points, clic droit sur un point pour le supprimer. Vérifier : cliquez sur un chemin pour voir les indices de chaque source. Street View : glissez le bonhomme jaune.</div>
+  <div id="hint">Cochez un mode pour agir sur la carte. Tracer : cliquez pour ajouter des points, clic droit sur un point pour le supprimer. Vérifier : cliquez sur un chemin pour voir les indices de chaque source. Street View : glissez le bonhomme jaune.</div>
 </div>
 
 <div id="fiche" class="box"></div>
@@ -126,6 +132,8 @@
     <div class="st"><b id="n-time">0 min</b><span>Durée</span></div>
   </div>
   <div class="row">
+    <button id="navpause" class="sec">Pause</button>
+    <button id="navback" class="sec">Retour au départ</button>
     <button id="navmark">Marquer un point</button>
     <button id="recenter" class="sec" style="display:none">Recentrer</button>
     <button id="navexport" class="sec">Exporter la trace</button>
@@ -203,7 +211,10 @@ let avoided = [];
 const avoidMarkers = [];
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const mode = () => document.querySelector('input[name=mode]:checked').value;
+// Priorité en cas de plusieurs modes cochés : Tracer, puis Street View, puis Vérifier
+const mode = () => document.getElementById('m-trace').checked ? 'trace'
+  : document.getElementById('m-sv').checked ? 'sv'
+  : document.getElementById('m-check').checked ? 'check' : 'none';
 
 function haversine(a, b) {
   const R = 6371000, rad = Math.PI / 180;
@@ -350,7 +361,7 @@ function saveRoute() {
     if (!confirm('Remplacer l\'itinéraire « ' + rec.name + ' » ?')) return;
     routes[k] = rec;
   } else routes.push(rec);
-  if (writeRoutes(routes)) fillSaved(rec.name);
+  if (writeRoutes(routes)) { fillSaved(rec.name); if (document.getElementById('showroutes').checked) showRoutes(true); }
 }
 function openRoute() {
   const r = readRoutes()[document.getElementById('saved').value];
@@ -370,7 +381,7 @@ function deleteRoute() {
   if (!routes[i]) return;
   if (!confirm('Supprimer l\'itinéraire « ' + routes[i].name + ' » ?')) return;
   routes.splice(i, 1);
-  if (writeRoutes(routes)) fillSaved();
+  if (writeRoutes(routes)) { fillSaved(); if (document.getElementById('showroutes').checked) showRoutes(true); }
 }
 
 // Supprime n'importe quel point et reconnecte ses voisins
@@ -621,6 +632,8 @@ function initMap() {
     fullscreenControl: true, gestureHandling: 'greedy', clickableIcons: false
   });
 
+  map.getStreetView().setOptions({ motionTracking: false, motionTrackingControl: true });
+
   const R = 20037508.342789244;
   cadLayer = new google.maps.ImageMapType({
     tileSize: new google.maps.Size(256, 256), opacity: 0.9,
@@ -647,6 +660,7 @@ function initMap() {
   line = new google.maps.Polyline({ map, path: [], strokeColor: '#977A4D', strokeWeight: 4, clickable: false });
   map.addListener('click', e => {
     const md = mode();
+    if (md === 'none') return;
     if (md === 'trace') addPoint(e.latLng);
     else if (md === 'sv') openStreetView(e.latLng);
     else verifier(e.latLng);
@@ -668,8 +682,8 @@ function initMap() {
   document.getElementById('del').onclick = deleteRoute;
   document.getElementById('gpx').onclick = exportGpx;
   document.getElementById('kml').onclick = exportKml;
-  document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => {
-    if (mode() !== 'check') {
+  document.querySelectorAll('.modechk').forEach(r => r.onchange = () => {
+    if (!document.getElementById('m-check').checked) {
       document.getElementById('fiche').style.display = 'none';
       if (checkMarker) checkMarker.setMap(null);
     }
@@ -729,7 +743,7 @@ function exportKml() {
 // ---------- Navigation en temps réel, points marqués et photos ----------
 const $ = id => document.getElementById(id);
 const nav = {
-  watchId: null, active: false, last: null, trail: [], start: 0, done: 0,
+  watchId: null, active: false, last: null, trail: [], start: 0, done: 0, pauseTotal: 0, pauseStart: 0,
   altS: null, altRef: null, ascent: 0, autoCenter: true,
   posMarker: null, accCircle: null, trailLine: null
 };
@@ -760,13 +774,153 @@ function projectOnPath(p, path) {
   return { off: best.off, along: best.along, total: acc };
 }
 
+// Durée de marche en secondes (hors pauses)
+function movingSec() {
+  const now = Date.now();
+  return Math.max(0, (now - nav.start - nav.pauseTotal - (nav.pauseStart ? now - nav.pauseStart : 0)) / 1000);
+}
+
+function togglePause() {
+  if (!nav.active) return alert('Démarrez d\'abord la navigation.');
+  if (nav.pauseStart) {
+    nav.pauseTotal += Date.now() - nav.pauseStart;
+    nav.pauseStart = 0;
+    $('navpause').textContent = 'Pause';
+  } else {
+    nav.pauseStart = Date.now();
+    $('navpause').textContent = 'Reprendre';
+    $('navmsg').textContent = 'Balade en pause : la distance et le chrono sont arrêtés.';
+  }
+  saveTrail();
+}
+
+// Retour au départ : trace à pied le chemin entre ma position et le point de départ de la balade
+function backToStart() {
+  if (!nav.trail.length) return alert('Aucun point de départ enregistré pour le moment.');
+  if (!nav.last) return alert('Position GPS pas encore reçue. Réessayez dans quelques secondes.');
+  if (pts.length && !confirm('Remplacer l\'itinéraire affiché par le chemin de retour ? (Enregistrez-le d\'abord si besoin.)')) return;
+  const st = nav.trail[0];
+  clearRoute();
+  addPoint(new google.maps.LatLng(nav.last.lat, nav.last.lng));
+  addPoint(new google.maps.LatLng(st.lat, st.lng));
+  modes[0] = true;
+  computeSeg(0);
+  $('navmsg').textContent = 'Chemin de retour tracé vers votre point de départ.';
+}
+
+function saveTrail() {
+  try {
+    localStorage.setItem('trace_en_cours', JSON.stringify({
+      trail: nav.trail, done: nav.done, ascent: nav.ascent, start: nav.start, active: nav.active,
+      pauseTotal: nav.pauseTotal, pauseStart: nav.pauseStart
+    }));
+  } catch (e) {}
+}
+
+// Historique des balades (gardées dans ce téléphone)
+const HIST_STORE = 'historique_traces';
+const readHist = () => { try { return JSON.parse(localStorage.getItem(HIST_STORE) || '[]'); } catch (e) { return []; } };
+const trKey = t => t.start || (t.trail && t.trail[0] && t.trail[0].t) || 0;
+function getTraces() {
+  const cur = nav.trail.length >= 2 ? { start: nav.start || nav.trail[0].t, done: nav.done, ascent: nav.ascent, trail: nav.trail } : null;
+  const h = readHist().map(x => ({ ...x, start: trKey(x) })).filter(x => !cur || x.start !== cur.start);
+  if (cur) h.push(cur);
+  return h.sort((a, b) => a.start - b.start);
+}
+function archiveTrail() {
+  if (nav.trail.length < 2) return;
+  const k = nav.start || nav.trail[0].t;
+  const h = readHist().map(x => ({ ...x, start: trKey(x) })).filter(x => x.start !== k);
+  h.push({ start: k, done: nav.done, ascent: nav.ascent, trail: nav.trail });
+  h.sort((a, b) => a.start - b.start);
+  while (h.length > 20) h.shift();
+  try { localStorage.setItem(HIST_STORE, JSON.stringify(h)); }
+  catch (e) { try { localStorage.setItem(HIST_STORE, JSON.stringify(h.slice(-5))); } catch (e2) {} }
+  fillTraces();
+  if ($('showtraces').checked) showTraces(true);
+}
+let traceLines = [], routeLines = [];
+function showTraces(on) {
+  traceLines.forEach(l => l.setMap(null)); traceLines = [];
+  if (!on) return;
+  const list = getTraces();
+  if (!list.length) { $('showtraces').checked = false; return alert('Aucune balade enregistrée.'); }
+  list.forEach(t => traceLines.push(new google.maps.Polyline({
+    map, path: t.trail.map(p => ({ lat: p.lat, lng: p.lng })),
+    strokeColor: '#2ECC71', strokeWeight: 3, strokeOpacity: 0.9, clickable: false, zIndex: 3
+  })));
+}
+function routePathOf(r) {
+  const out = [r.pts[0]];
+  for (let i = 0; i < r.pts.length - 1; i++) {
+    const sg = r.segs && r.segs[i] && r.segs[i].length ? r.segs[i] : [r.pts[i], r.pts[i + 1]];
+    for (let j = 1; j < sg.length; j++) out.push(sg[j]);
+  }
+  return out;
+}
+function showRoutes(on) {
+  routeLines.forEach(l => l.setMap(null)); routeLines = [];
+  if (!on) return;
+  const list = readRoutes();
+  if (!list.length) { $('showroutes').checked = false; return alert('Aucun itinéraire enregistré.'); }
+  list.forEach(r => routeLines.push(new google.maps.Polyline({
+    map, path: routePathOf(r), strokeColor: '#CEB996', strokeWeight: 3, strokeOpacity: 0.9, clickable: false, zIndex: 2
+  })));
+}
+
+function fillTraces() {
+  const sel = $('tracesel');
+  sel.innerHTML = '';
+  getTraces().reverse().forEach(t => {
+    const o = document.createElement('option');
+    o.value = String(t.start);
+    o.textContent = new Date(t.start).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' · ' + fmtKm(t.done || 0);
+    sel.appendChild(o);
+  });
+}
+
 function initNav() {
+  let resumeNav = false;
   nav.trailLine = new google.maps.Polyline({
     map, path: [], strokeColor: '#2B7BE4', strokeWeight: 3, strokeOpacity: 0.9, clickable: false, zIndex: 5
   });
+  try {
+    const sv = JSON.parse(localStorage.getItem('trace_en_cours') || 'null');
+    if (sv && sv.trail && sv.trail.length >= 2) {
+      nav.trail = sv.trail; nav.done = sv.done || 0; nav.ascent = sv.ascent || 0; nav.start = sv.start || 0; nav.pauseTotal = sv.pauseTotal || 0; nav.pauseStart = sv.pauseStart || 0;
+      nav.trailLine.setPath(nav.trail.map(p => ({ lat: p.lat, lng: p.lng })));
+      $('navmsg').textContent = 'Dernière trace restaurée : vous pouvez l\'exporter.';
+      const lastT = nav.trail[nav.trail.length - 1].t || 0;
+      if (sv.active && Date.now() - lastT < 12 * 3600 * 1000) resumeNav = true;
+    }
+  } catch (e) {}
   $('navstart').onclick = () => (nav.active ? stopNav() : startNav());
   $('navstop').onclick = stopNav;
-  $('navexport').onclick = exportTrail;
+  $('navexport').onclick = () => exportTrail();
+  $('navpause').onclick = togglePause;
+  $('navback').onclick = backToStart;
+  $('showtraces').onchange = e => showTraces(e.target.checked);
+  $('showroutes').onchange = e => showRoutes(e.target.checked);
+  $('traceexp').onclick = () => {
+    const t = getTraces().find(x => String(x.start) === $('tracesel').value);
+    if (!t) return alert('Aucune balade enregistrée.');
+    exportTrail(t.trail);
+  };
+  $('tracedel').onclick = () => {
+    const k = $('tracesel').value;
+    const t = getTraces().find(x => String(x.start) === k);
+    if (!t) return;
+    if (nav.active && t.trail === nav.trail) return alert('Cette balade est en cours : arrêtez la navigation avant de la supprimer.');
+    if (!confirm('Supprimer cette balade ?')) return;
+    try { localStorage.setItem(HIST_STORE, JSON.stringify(readHist().filter(x => String(trKey(x)) !== k))); } catch (e) {}
+    if (t.trail === nav.trail) {
+      nav.trail = []; nav.done = 0; nav.ascent = 0; nav.start = 0;
+      nav.trailLine.setPath([]);
+      saveTrail();
+    }
+    fillTraces();
+    if ($('showtraces').checked) showTraces(true);
+  };
   $('navmark').onclick = openPoiModal;
   $('panelmark').onclick = openPoiModal;
   $('recenter').onclick = () => {
@@ -817,9 +971,11 @@ function initNav() {
     $('keybox').style.display = 'flex';
   };
   setInterval(() => {
-    if (nav.active) $('n-time').textContent = fmtDur((Date.now() - nav.start) / 1000);
+    if (nav.active) $('n-time').textContent = fmtDur(movingSec());
   }, 1000);
   initPois();
+  fillTraces();
+  if (resumeNav) setTimeout(() => startNav(true), 600);
 }
 
 const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -867,13 +1023,20 @@ function stopGeoWatch() {
   if (nav.watchId !== null) navigator.geolocation.clearWatch(nav.watchId);
 }
 
-function startNav() {
+function startNav(resume) {
   if (!('geolocation' in navigator)) return alert('La localisation n\'est pas disponible sur cet appareil.');
   if (!window.isSecureContext && location.protocol !== 'file:') {
     return alert('La localisation exige une page en https.');
   }
-  Object.assign(nav, { trail: [], done: 0, altS: null, altRef: null, ascent: 0, last: null, start: Date.now(), autoCenter: true });
-  nav.trailLine.setPath([]);
+  if (resume === true) {
+    Object.assign(nav, { altS: null, altRef: null, last: null, autoCenter: true, start: nav.start || Date.now() });
+    $('navpause').textContent = nav.pauseStart ? 'Reprendre' : 'Pause';
+  } else {
+    archiveTrail();
+    Object.assign(nav, { trail: [], done: 0, altS: null, altRef: null, ascent: 0, last: null, start: Date.now(), autoCenter: true, pauseTotal: 0, pauseStart: 0 });
+    $('navpause').textContent = 'Pause';
+    nav.trailLine.setPath([]);
+  }
   if (locMarker) { locMarker.setMap(null); locMarker = null; }
   ['n-rest', 'n-speed', 'n-eta', 'n-alt'].forEach(id => $(id).textContent = '–');
   $('n-done').textContent = '0,00 km';
@@ -881,21 +1044,45 @@ function startNav() {
   $('n-time').textContent = '0 min';
   $('offroute').style.display = 'none';
   $('recenter').style.display = 'none';
-  $('navmsg').textContent = 'Recherche de votre position…';
+  $('navmsg').textContent = resume === true ? 'Balade reprise automatiquement. Recherche de votre position…' : 'Recherche de votre position…';
+  if (resume === true) {
+    $('n-done').textContent = fmtKm(nav.done);
+    $('n-asc').textContent = Math.round(nav.ascent) + ' m';
+    $('n-time').textContent = fmtDur(movingSec());
+  }
   if ($('rotate').checked && !(map.getRenderingType && map.getRenderingType() === google.maps.RenderingType.VECTOR)) {
     $('navmsg').textContent += ' Rotation de la carte indisponible : renseignez un ID de carte vectoriel (bouton « Clé API / ID de carte »).';
   }
   $('nav').style.display = 'block';
   $('navstart').textContent = 'Arrêter la navigation';
   nav.active = true;
+  saveTrail();
   requestWake();
   startGeoWatch();
   if (window.innerWidth < 700) $('panel').classList.add('hidden');
 }
 
+function showSummary() {
+  if (nav.trail.length < 2) return;
+  const mv = movingSec();
+  const r = { 'Distance': fmtKm(nav.done), 'Durée de marche': fmtDur(mv) };
+  if (nav.pauseTotal > 60000) r['Temps de pause'] = fmtDur(nav.pauseTotal / 1000);
+  if (mv > 60 && nav.done > 50) r['Vitesse moyenne'] = (nav.done / mv * 3.6).toFixed(1).replace('.', ',') + ' km/h';
+  r['Dénivelé +'] = Math.round(nav.ascent) + ' m';
+  const f = $('fiche');
+  f.style.display = 'block';
+  f.innerHTML = '<h2>Résumé de la balade</h2>' + rows(r) +
+    '<div class="small">La balade est enregistrée dans « Mes balades enregistrées » du menu.</div>';
+}
+
 function stopNav() {
   stopGeoWatch();
   nav.watchId = null; nav.active = false; nav.last = null;
+  if (nav.pauseStart) { nav.pauseTotal += Date.now() - nav.pauseStart; nav.pauseStart = 0; }
+  $('navpause').textContent = 'Pause';
+  archiveTrail();
+  saveTrail();
+  showSummary();
   releaseWake();
   if (nav.posMarker) { nav.posMarker.setMap(null); nav.posMarker = null; }
   if (nav.accCircle) { nav.accCircle.setMap(null); nav.accCircle = null; }
@@ -919,7 +1106,7 @@ function onPos(pos) {
   const acc = pos.coords.accuracy || 0;
   const now = pos.timestamp || Date.now();
   nav.last = c;
-  $('navmsg').textContent = 'Précision GPS : ' + Math.round(acc) + ' m';
+  $('navmsg').textContent = (nav.pauseStart ? 'En pause · ' : '') + 'Précision GPS : ' + Math.round(acc) + ' m';
 
   if (!nav.posMarker) {
     nav.posMarker = new google.maps.Marker({
@@ -938,7 +1125,7 @@ function onPos(pos) {
 
   // Trace parcourue, vitesse, altitude et dénivelé
   let speed = pos.coords.speed;
-  if (acc <= 40) {
+  if (acc <= 40 && !nav.pauseStart) {
     const alt = pos.coords.altitude;
     const prev = nav.trail[nav.trail.length - 1];
     if (!prev) nav.trail.push({ lat: c.lat, lng: c.lng, alt, t: now });
@@ -951,6 +1138,7 @@ function onPos(pos) {
       }
     }
     nav.trailLine.setPath(nav.trail.map(p => ({ lat: p.lat, lng: p.lng })));
+    saveTrail();
     if (alt != null) {
       nav.altS = nav.altS == null ? alt : nav.altS * 0.8 + alt * 0.2;
       if (nav.altRef == null) nav.altRef = nav.altS;
@@ -970,7 +1158,7 @@ function onPos(pos) {
   if (pr) {
     const remaining = Math.max(0, pr.total - pr.along);
     $('n-rest').textContent = fmtKm(remaining);
-    const elapsed = (Date.now() - nav.start) / 1000;
+    const elapsed = movingSec();
     const avg = (elapsed > 60 && nav.done > 50) ? nav.done / elapsed : 4000 / 3600;
     $('n-eta').textContent = new Date(Date.now() + remaining / avg * 1000)
       .toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -990,9 +1178,10 @@ function onPos(pos) {
       map.getRenderingType() === google.maps.RenderingType.VECTOR) map.setHeading(h);
 }
 
-function exportTrail() {
-  if (nav.trail.length < 2) return alert('Aucune trace enregistrée pour le moment.');
-  const seg = nav.trail.map(p =>
+function exportTrail(tr) {
+  tr = Array.isArray(tr) ? tr : nav.trail;
+  if (tr.length < 2) return alert('Aucune trace enregistrée pour le moment.');
+  const seg = tr.map(p =>
     `      <trkpt lat="${p.lat.toFixed(6)}" lon="${p.lng.toFixed(6)}">` +
     (p.alt != null ? `<ele>${p.alt.toFixed(1)}</ele>` : '') +
     `<time>${new Date(p.t).toISOString()}</time></trkpt>`).join('\n');
