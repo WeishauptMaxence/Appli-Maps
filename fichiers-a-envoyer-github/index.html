@@ -1564,51 +1564,34 @@ async function importGpx(file) {
   try { text = await file.text(); } catch (e) { return alert('Fichier illisible.'); }
   const tr = parseGpx(text);
   if (!tr || tr.length < 2) return alert('Aucune trace trouvée dans ce fichier GPX.');
-  if (gpxLine) gpxLine.setMap(null);
-  const ll = tr.map(p => ({ lat: p.lat, lng: p.lng }));
-  gpxLine = new google.maps.Polyline({
-    map, path: ll, strokeColor: '#8E44AD', strokeWeight: 4, strokeOpacity: 0.9, clickable: false, zIndex: 4
-  });
-  const b = new google.maps.LatLngBounds();
-  ll.forEach(p => b.extend(p));
-  map.fitBounds(b);
-
-  // Statistiques de la trace
+  const t0 = tr.find(p => p.t != null && isFinite(p.t));
+  const base = t0 ? t0.t : Date.now();
+  const trail = tr.map((p, i) => ({
+    lat: p.lat, lng: p.lng,
+    alt: p.ele != null && isFinite(p.ele) ? p.ele : null,
+    t: p.t != null && isFinite(p.t) ? p.t : base + i * 1000
+  }));
   let d = 0;
-  for (let i = 1; i < tr.length; i++) d += haversine(tr[i - 1], tr[i]);
+  for (let k = 1; k < trail.length; k++) d += haversine(trail[k - 1], trail[k]);
   let ascent = 0, ref = null, sm = null;
-  tr.forEach(p => {
-    if (p.ele == null || !isFinite(p.ele)) return;
-    sm = sm == null ? p.ele : sm * 0.8 + p.ele * 0.2;
+  trail.forEach(p => {
+    if (p.alt == null) return;
+    sm = sm == null ? p.alt : sm * 0.8 + p.alt * 0.2;
     if (ref == null) ref = sm;
     else if (sm - ref > 3) { ascent += sm - ref; ref = sm; }
     else if (ref - sm > 3) ref = sm;
   });
-  const rowsObj = { 'Distance': fmtKm(d) };
-  const first = tr.find(p => p.t != null && isFinite(p.t));
-  const last = [...tr].reverse().find(p => p.t != null && isFinite(p.t));
-  if (first && last && last.t > first.t) rowsObj['Durée'] = fmtDur((last.t - first.t) / 1000);
-  if (sm != null) rowsObj['Dénivelé +'] = Math.round(ascent) + ' m';
-
-  // Comparaison avec l'itinéraire tracé sur la carte
-  const path = fullPath();
-  let cmp = '';
-  if (path.length > 1) {
-    const step = Math.max(1, Math.floor(tr.length / 3000));
-    let max = 0, within = 0, n = 0;
-    for (let i = 0; i < tr.length; i += step) {
-      const pr = projectOnPath(tr[i], path);
-      n++;
-      if (pr.off <= 30) within++;
-      if (pr.off > max) max = pr.off;
-    }
-    rowsObj['Écart maximal à l\'itinéraire'] = Math.round(max) + ' m';
-    rowsObj['Part de la trace à moins de 30 m'] = Math.round(100 * within / n) + ' %';
-  } else cmp = '<div class="small">Aucun itinéraire tracé : pas de comparaison.</div>';
-
-  const f = $('fiche');
-  f.style.display = 'block';
-  f.innerHTML = '<h2>Trace importée (en violet)</h2>' + rows(rowsObj) + cmp;
+  const key = trail[0].t;
+  const h = readHist().map(x => ({ ...x, start: trKey(x) })).filter(x => x.start !== key);
+  h.push({ start: key, done: d, ascent, trail });
+  h.sort((a, b) => a.start - b.start);
+  while (h.length > 20) h.shift();
+  try { localStorage.setItem(HIST_STORE, JSON.stringify(h)); }
+  catch (e) { return alert('Enregistrement impossible : stockage du téléphone plein.'); }
+  fillTraces();
+  $('tracesel').value = String(key);
+  if ($('showtraces').checked) showTraces(true);
+  alert('Balade importée : ' + fmtKm(d) + '. Elle est dans « Mes balades enregistrées ».');
 }
 </script>
 </body>
