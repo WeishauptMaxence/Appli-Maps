@@ -107,6 +107,7 @@
   <div style="font-size:12px;color:#CEB996;margin:6px 0">Mes balades enregistrées</div>
   <select id="tracesel" style="width:100%;margin-bottom:6px;padding:6px;border-radius:5px;font-family:inherit;font-weight:300"></select>
   <button id="traceexp" class="sec">Exporter la balade choisie</button>
+  <button id="tracecut" class="sec">Couper la fin de la balade choisie</button>
   <button id="tracedel" class="sec">Supprimer la balade choisie</button>
   <button id="gpxbtn" class="sec">Importer une trace GPX</button>
   <button id="gpxclear" class="sec">Effacer la trace importée</button>
@@ -659,6 +660,7 @@ function initMap() {
 
   line = new google.maps.Polyline({ map, path: [], strokeColor: '#977A4D', strokeWeight: 4, clickable: false });
   map.addListener('click', e => {
+    if (cutKey) return cutAt(e.latLng);
     const md = mode();
     if (md === 'none') return;
     if (md === 'trace') addPoint(e.latLng);
@@ -868,6 +870,85 @@ function showRoutes(on) {
   })));
 }
 
+// Couper la fin d'une balade : on touche la carte à l'endroit où elle s'est vraiment arrêtée
+let cutKey = null, cutLine = null, cutMarker = null;
+function startCut() {
+  const k = $('tracesel').value;
+  const t = getTraces().find(x => String(x.start) === k);
+  if (!t) return alert('Aucune balade enregistrée.');
+  if (nav.active && t.trail === nav.trail) return alert('Cette balade est en cours : arrêtez la navigation avant de la couper.');
+  endCut();
+  cutKey = k;
+  cutLine = new google.maps.Polyline({
+    map, path: t.trail.map(p => ({ lat: p.lat, lng: p.lng })),
+    strokeColor: '#E8912D', strokeWeight: 5, strokeOpacity: 0.9, clickable: false, zIndex: 6
+  });
+  const b = new google.maps.LatLngBounds();
+  t.trail.forEach(p => b.extend({ lat: p.lat, lng: p.lng }));
+  map.fitBounds(b);
+  if (window.innerWidth < 700) $('panel').classList.add('hidden');
+  const f = $('fiche');
+  f.style.display = 'block';
+  f.innerHTML = '<h2>Couper la fin de la balade</h2>Touchez la carte à l\'endroit où la balade s\'est vraiment arrêtée (zoomez pour être précis). Tout ce qui suit sera supprimé.' +
+    '<br><button id="cutcancel" class="sec" style="margin-top:8px">Annuler</button>';
+  $('cutcancel').onclick = endCut;
+}
+function endCut() {
+  const was = cutKey;
+  cutKey = null;
+  if (cutLine) { cutLine.setMap(null); cutLine = null; }
+  if (cutMarker) { cutMarker.setMap(null); cutMarker = null; }
+  if (was) $('fiche').style.display = 'none';
+}
+function cutAt(latLng) {
+  const t = getTraces().find(x => String(x.start) === cutKey);
+  if (!t) return endCut();
+  const c = { lat: latLng.lat(), lng: latLng.lng() };
+  let bi = 0, bd = Infinity;
+  t.trail.forEach((p, i) => { const d = haversine(p, c); if (d < bd) { bd = d; bi = i; } });
+  if (bi >= t.trail.length - 1) return alert('Ce point est déjà la fin de la balade. Touchez plus tôt sur la trace.');
+  let removedM = 0;
+  for (let i = bi + 1; i < t.trail.length; i++) removedM += haversine(t.trail[i - 1], t.trail[i]);
+  if (cutMarker) cutMarker.setMap(null);
+  cutMarker = new google.maps.Marker({
+    map, position: { lat: t.trail[bi].lat, lng: t.trail[bi].lng }, zIndex: 25,
+    icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#D64545', fillOpacity: 1, strokeColor: '#FFFFFF', strokeWeight: 3 }
+  });
+  setTimeout(() => {
+    if (!confirm('Couper la balade ici ? ' + (t.trail.length - 1 - bi) + ' point(s) seront supprimés (' + fmtKm(removedM) + ').')) return;
+    applyCut(t, bi);
+    endCut();
+  }, 50);
+}
+function applyCut(t, bi) {
+  const tr = t.trail.slice(0, bi + 1);
+  let d = 0;
+  for (let i = 1; i < tr.length; i++) d += haversine(tr[i - 1], tr[i]);
+  let asc = 0, ref = null, sm = null;
+  tr.forEach(p => {
+    if (p.alt == null || !isFinite(p.alt)) return;
+    sm = sm == null ? p.alt : sm * 0.8 + p.alt * 0.2;
+    if (ref == null) ref = sm;
+    else if (sm - ref > 3) { asc += sm - ref; ref = sm; }
+    else if (ref - sm > 3) ref = sm;
+  });
+  const wasCurrent = t.trail === nav.trail;
+  if (wasCurrent) {
+    nav.trail = tr; nav.done = d; nav.ascent = asc;
+    nav.trailLine.setPath(tr.map(p => ({ lat: p.lat, lng: p.lng })));
+    saveTrail();
+  }
+  const h = readHist().map(x => ({ ...x, start: trKey(x) }));
+  const i = h.findIndex(x => x.start === t.start);
+  if (i >= 0) {
+    h[i] = { ...h[i], trail: tr, done: d, ascent: asc };
+    try { localStorage.setItem(HIST_STORE, JSON.stringify(h)); } catch (e) {}
+  }
+  fillTraces();
+  if ($('showtraces').checked) showTraces(true);
+  alert('Balade coupée : ' + fmtKm(d) + ' conservés.');
+}
+
 function fillTraces() {
   const sel = $('tracesel');
   sel.innerHTML = '';
@@ -901,6 +982,7 @@ function initNav() {
   $('navback').onclick = backToStart;
   $('showtraces').onchange = e => showTraces(e.target.checked);
   $('showroutes').onchange = e => showRoutes(e.target.checked);
+  $('tracecut').onclick = startCut;
   $('traceexp').onclick = () => {
     const t = getTraces().find(x => String(x.start) === $('tracesel').value);
     if (!t) return alert('Aucune balade enregistrée.');
